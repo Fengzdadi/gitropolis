@@ -110,5 +110,142 @@
     "uuid_source.go": {"lang":"go","loc":47,"a":{"c":1,"f":4,"lf":7,"x":5,"r":"source"},"born":1550648598,"last":1551358764,"died":1552508205,"churn":2,"by":"talis"},
     "uuid_source_test.go": {"lang":"go","loc":49,"a":{"c":0,"f":1,"lf":53,"x":1,"r":"test"},"born":1550648598,"last":1551363694,"died":1552508205,"churn":4,"by":"talis"},
     ".github/workflows/release.yaml": {"lang":"cfg","loc":18,"a":{"c":0,"f":0,"lf":0,"x":0,"r":"deploy"},"born":1692378434,"last":1692378434,"died":1692383153,"churn":1,"by":"Noah Dietz"}
+  },
+  "people": {
+    "Paul Borman": [1312829110,33,"dce.go"],
+    "David Symonds": [1338332731,2,"hash.go"],
+    "Mawueli Kofi Adzoe": [1437142411,1,"README.md"],
+    "Justin Overfelt": [1440449276,3,"sql.go"],
+    "pborman": [1440451682,33,null],
+    "Bryan Matsuo": [1444536727,17,"json_test.go"],
+    "Shawn Smith": [1451541918,3,"uuid.go"],
+    "Daniel Souza": [1453438320,1,"sql.go"],
+    "Crístian Deives": [1454186152,1,"hash.go"],
+    "David E. Wheeler": [1454975277,3,"sql.go"],
+    "Syohei YOSHIDA": [1467953756,1,"README.md"],
+    "Andrew Stone": [1488581881,2,"sql.go"],
+    "Boris": [1499424992,1,"version4.go"],
+    "Stéphane Jeandeaux": [1500822115,1,"uuid_test.go"],
+    "Konstantin Scheumann": [1501244086,1,"uuid.go"],
+    "Javier Escalada": [1502557072,1,"dce.go"],
+    "kortschak": [1508389472,1,"node.go"],
+    "Charles Francoise": [1510345981,1,"uuid.go"],
+    "Martin Lindhe": [1511327650,4,"sql_test.go"],
+    "Elliott Stoneham": [1511960067,1,"node_js.go"],
+    "oj": [1535118218,1,"uuid.go"],
+    "Dmitry Savintsev": [1537189572,1,"go.mod"],
+    "talis": [1550648598,6,"uuid_test.go"],
+    "Veselkov Konstantin": [1583333971,1,"README.md"],
+    "Andy Pan": [1585619597,1,"uuid_test.go"],
+    "Tomáš Procházka": [1589897846,1,"marshal.go"],
+    "Andrey Abramov": [1593716202,1,"version1.go"],
+    "Joe Wreschnig": [1609356921,1,"uuid.go"],
+    "Mitsuo Heijo": [1609787838,1,"uuid.go"],
+    "Steven Kaufman": [1610670272,1,"sql.go"],
+    "Yusuf Turhan Papurcu": [1610670433,1,"hash.go"],
+    "jackterm": [1611339615,1,"version4.go"],
+    "Charlie Lukman": [1617154611,1,"uuid.go"],
+    "Andrey Pechkurov": [1625756748,1,"uuid.go"],
+    "Samuel Roth": [1626127802,1,"null.go"],
+    "noahdietz": [1692225093,2,".github/workflows/tests.yaml"],
+    "Noah Dietz": [1692230426,5,".github/workflows/tests.yaml"],
+    "bormanp": [1692275349,2,"uuid.go"],
+    "ayan george": [1692307083,1,"uuid.go"],
+    "Oleksandr Redko": [1692313443,3,"node_js.go"],
+    "NewCapital.in": [1692325085,1,"README.md"],
+    "Curtis Lowder": [1692325923,1,"README.md"],
+    "release-please[bot]": [1692635355,4,"CHANGELOG.md"],
+    "Vladimir Kochergin": [1692642722,1,"json_test.go"],
+    "Dylan Bargteil": [1698329255,1,"uuid.go"],
+    "MikeWang": [1700783418,4,"version6.go"],
+    "Lucas JAHIER": [1702340363,1,"uuid.go"],
+    "Joyce": [1705002080,1,".github/workflows/apidiff.yaml"],
+    "David Kaufman": [1705087335,1,"version7.go"]
+  },
+  "years": {
+    "2011": {
+      "n": 8,
+      "m": [0,0,0,0,0,0,0,8,0,0,0,0],
+      "o": 0,
+      "top": ["dce.go",4],
+      "people": 1
+    },
+    "2012": {
+      "n": 2,
+      "m": [0,0,0,0,1,1,0,0,0,0,0,0],
+      "o": 5,
+      "top": ["time.go",2],
+      "people": 1
+    },
+    "2014": {
+      "n": 5,
+      "m": [0,0,0,2,0,0,0,0,0,0,0,3],
+      "o": 3,
+      "top": ["time.go",4],
+      "people": 1
+    },
+    "2015": {
+      "n": 12,
+      "m": [0,0,0,0,0,2,1,1,0,6,1,1],
+      "o": 14,
+      "top": ["uuid.go",7],
+      "people": 6
+    },
+    "2016": {
+      "n": 32,
+      "m": [3,27,0,0,0,0,1,0,0,0,1,0],
+      "o": 15,
+      "top": ["uuid.go",8],
+      "people": 9
+    },
+    "2017": {
+      "n": 13,
+      "m": [0,0,2,0,0,0,3,1,0,1,6,0],
+      "o": 11,
+      "top": ["uuid_test.go",5],
+      "people": 10
+    },
+    "2018": {
+      "n": 4,
+      "m": [0,0,0,0,0,0,0,2,2,0,0,0],
+      "o": 5,
+      "top": ["uuid.go",2],
+      "people": 4
+    },
+    "2019": {
+      "n": 6,
+      "m": [0,5,1,0,0,0,0,0,0,0,0,0],
+      "o": 3,
+      "top": ["uuid_source_test.go",4],
+      "people": 3
+    },
+    "2020": {
+      "n": 5,
+      "m": [0,0,2,0,1,0,1,0,0,0,0,1],
+      "o": 6,
+      "top": ["uuid_test.go",2],
+      "people": 6
+    },
+    "2021": {
+      "n": 9,
+      "m": [4,0,1,0,0,0,4,0,0,0,0,0],
+      "o": 5,
+      "top": ["uuid.go",3],
+      "people": 8
+    },
+    "2023": {
+      "n": 21,
+      "m": [0,0,0,0,0,0,0,14,1,3,1,2],
+      "o": 6,
+      "top": ["uuid.go",4],
+      "people": 12
+    },
+    "2024": {
+      "n": 6,
+      "m": [6,0,0,0,0,0,0,0,0,0,0,0],
+      "o": 6,
+      "top": ["uuid_test.go",2],
+      "people": 4
+    }
   }
 }

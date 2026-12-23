@@ -56,8 +56,10 @@ function checkout({ repo, sha }) {
 // are by path, not by index, so one added file shows as one added file and not as every file shifting.
 // Builders and who made the most commits likewise, by name (the list of them is in the order of who built
 // most). Faces and the GitHub repo are left out: they're about where the clone came from.
+// Each year's people are only counted (who they are is in the list of everyone who came).
+// Everyone who came, by name: when, how many commits they made, and the file they began at.
 function normalize(city) {
-  const { scannedAt, scanMs, files, gone, commits, identity, authors, faces, github, ...rest } = city;
+  const { scannedAt, scanMs, files, gone, commits, identity, authors, faces, github, people, years, ...rest } = city;
   const { idleYears, ...metrics } = identity.metrics; // the frozen clock talking, not the scanner
   const paths = files.map(f => f.p);
   const whose = (b, m) => ({ ...(b !== undefined && { by: authors[b] }), ...(m !== undefined && { most: authors[m] }) });
@@ -69,6 +71,8 @@ function normalize(city) {
     commits: { count: commitList.length, digest: createHash('sha256').update(JSON.stringify(commitList)).digest('hex').slice(0, 16) },
     files: Object.fromEntries(files.map(({ p, imp, b, m, ...f }) => [p, { ...f, imp: imp.map(i => paths[i]), ...whose(b, m) }])),
     gone: Object.fromEntries(gone.map(({ p, b, m, ...f }) => [p, { ...f, ...whose(b, m) }])),
+    people: Object.fromEntries(people.map(([t, n, f, who]) => [typeof who === 'number' ? authors[who] : who, [t, n, paths[f] ?? null]])),
+    years: Object.fromEntries(Object.entries(years).map(([y, { w, ...v }]) => [y, { ...v, people: w.length }])),
   };
 }
 

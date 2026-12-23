@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // gitropolis [repo] [--port 4173] [--out city.json] [--no-open]
 //           [--style pixel|maquette|plan|nocturne|neon] [--city auto|<archetype>] [--pixel 1] [--zoom 1]
-//           [--still frame.png] [--shot hero|aerial|street|plan] [--no-hud] [--card card.png] [--shape landscape|square|story] [--full]
-//           [--video city.mp4] [--gif city.gif] [--static] [--duration 20] [--fps 30] [--size 1920x1080] [--max-mb 9.5] [--headed]
+//           [--still frame.png] [--shot hero|aerial|street|plan] [--no-hud] [--card card.png] [--shape landscape|square|story] [--full] [--year [2026]]
+//           [--video city.mp4] [--gif city.gif] [--static] [--people] [--faces] [--duration 20] [--fps 30] [--size 1920x1080] [--max-mb 9.5] [--headed]
 //           [--bench] [--help] [--version]
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdtemp, stat } from 'node:fs/promises';
@@ -11,7 +11,8 @@ import { exec, spawn, execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scanRepo } from '../src/scan.mjs';
+import { scanRepo, githubLogins } from '../src/scan.mjs';
+import { yearsOf, yearOf, defaultYear } from '../web/year.js';
 
 const args = process.argv.slice(2);
 // anything after a lone -- is the repo, never an option (a folder's name can start with a dash)
@@ -29,8 +30,12 @@ if (args.includes('--help') || args.includes('-h')) {
   --pixel <n>  --zoom <n>               art-pixel size (default 1, 2 for chunkier art), close-up factor
   --still <file.png> [--shot hero|aerial|street|plan] [--no-hud]
   --card <file.png> [--shape landscape|square|story] [--full]   a share card (pixel style)
+  --year [2026]                         the year in review: with --card, its card; without, the city opens on it
   --video <file.mp4>  --gif <file.gif>  film the city growing (needs ffmpeg and Chrome)
   --static  --duration <s>  --fps <n>  --size <WxH>  --max-mb <n>  --headed
+  --people                              films: everyone who made a commit gathers as they join (pixel style)
+  --faces                               ask GitHub whose account made each commit, for more faces in that crowd
+                                        (sends commit ids to GitHub; needs GITHUB_TOKEN, or gh signed in)
   --port <n>  --no-open  --out <city.json>  --bench`);
   process.exit(0);
 }
@@ -69,11 +74,31 @@ const cityOpt = oneOf('--city', flag('--city', 'auto'), ['auto', 'classic', 'far
 const card = flag('--card'); // a share card instead of a photo
 const cardShape = flag('--shape', 'landscape');
 const cardFull = bool('--full');
+// the year in review. A year can follow it, and only a year: `--year .` is this year's, of the repo here
+let yearOpt = args.includes('--year') ? 'latest' : null;
+if (yearOpt) {
+  const i = args.indexOf('--year');
+  if (/^\d{4}$/.test(args[i + 1] ?? '')) yearOpt = args[i + 1];
+  args.splice(i, yearOpt === 'latest' ? 1 : 2);
+  if (video || gif || args.includes('--still') || args.includes('--bench')) fail('--year is a card (--card) or opens in the browser: there is no film or still of it');
+  if (style !== 'pixel') fail('--year is drawn in the pixel style');
+  if (cardFull) fail('--full is for the plain share card, not the one of a year');
+  if (card && !['landscape', 'square', 'story'].includes(cardShape)) fail('--shape is landscape, square or story');
+}
 const still = flag('--still') || card;
 if (card && !['landscape', 'square', 'story', 'brand', 'social'].includes(cardShape)) { console.error(`gitropolis: --shape is landscape, square or story`); process.exit(1); }
 const shot = oneOf('--shot', flag('--shot', 'hero'), ['hero', 'aerial', 'street', 'plan']);
 const noHud = bool('--no-hud');
 const fixedCam = bool('--static'); // films: hold the establishing shot instead of pushing in
+const people = bool('--people'); // films: who joined (they gather in front of the city; the busiest are named)
+if (people && style !== 'pixel') fail('--people is drawn in the pixel style');
+if (people && !video && !gif) fail('--people is for a film (--gif or --video)');
+// more faces for that crowd: GitHub is asked whose account made each commit. The only time the scan
+// sends anything anywhere (commit ids, to GitHub, as the token's owner), so it's never on unless asked for.
+const faces = bool('--faces');
+let token = faces && (process.env.GITHUB_TOKEN || process.env.GH_TOKEN);
+if (faces && !token) try { token = execFileSync('gh', ['auth', 'token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
+if (faces && !token) fail('--faces asks GitHub: it needs a token in GITHUB_TOKEN, or gh signed in (gh auth login)');
 const benchMode = bool('--bench'); // measure setup and frame cost in headless Chrome
 const noOpen = bool('--no-open');
 // what's left is the repo: a word starting with a dash is a mistyped option, unless it's a folder that's there
@@ -101,14 +126,32 @@ if (video || gif) {
 }
 
 process.stdout.write(`${pink('▲ gitropolis')} scanning ${path.resolve(repo)} … `);
-const city = await scanRepo(repo);
+let asked = null; // --faces: how many commits GitHub was asked about, how many it put an account to
+const city = await scanRepo(repo, faces ? { ask: async (at, hashes) => {
+  asked = { at, of: hashes.length, got: 0 };
+  const said = await githubLogins(token)(at, hashes).catch(err => { asked.err = err.message; return err.said; });
+  asked.got = said.size;
+  return said;
+} } : {});
 const json = JSON.stringify(city);
 const s = city.stats;
 console.log(`done in ${city.scanMs}ms\n  ${s.files} buildings · ${s.loc.toLocaleString()} LOC · ${s.edges} roads · ${s.commits} commits`);
+if (faces) console.log(!asked ? '  --faces: this repo has no GitHub remote to ask' : asked.err ? `  --faces: ${asked.err}; ${asked.got ? `it had said whose account made ${asked.got.toLocaleString()} commits by then, the other` : 'the'} faces are the ones the scan could tell`
+  : `  asked GitHub (${asked.at}) about ${asked.of.toLocaleString()} commits: it knew whose account made ${asked.got.toLocaleString()}`);
 const id = city.identity;
 console.log(`\n  this repo is ${pink(id.name)}${id.reasons.length ? ' — ' + id.reasons.join('; ') : ''}`);
 for (const st of id.states) console.log(`  + ${st.reason}`);
 console.log('');
+
+// (a year asked for by name that has no commits in it is said, not swapped for another)
+let year = null;
+if (yearOpt && !out) {
+  const all = yearsOf(city);
+  year = yearOpt === 'latest' ? defaultYear(city) : +yearOpt;
+  if (!all.includes(year)) fail(all.length ? `no commits in ${year} (there are some in ${all.join(', ')})` : 'no commits to look back on');
+  const y = yearOf(city, year);
+  console.log(`  ${year} was ${pink(y.title)}: ${y.reason}\n`);
+}
 
 // nothing to draw (only images, binaries, vendored code…): say so instead of opening an empty page
 if (!city.files.length && !out) {
@@ -248,14 +291,14 @@ server.listen(port, '127.0.0.1');
 server.on('listening', () => {
   const link = `http://localhost:${port}`;
   if (!rec) {
-    const view = `${link}/?${styleAsked ? `style=${style}&` : ''}city=${cityOpt}${pxOpt ? `&px=${pxOpt}` : ''}${zoomOpt ? `&zoom=${zoomOpt}` : ''}`;
+    const view = `${link}/?${styleAsked ? `style=${style}&` : ''}city=${cityOpt}${pxOpt ? `&px=${pxOpt}` : ''}${zoomOpt ? `&zoom=${zoomOpt}` : ''}${year ? `&year=${year}` : ''}`;
     console.log(`  city open at ${cyan(view)}`);
     if (!noOpen) openBrowser(view);
     return;
   }
-  const recUrl = card ? `${link}/?card=${encodeURIComponent(cardShape)}&post=1&city=${cityOpt}${cardFull ? '&full=1' : ''}`
+  const recUrl = card ? `${link}/?card=${encodeURIComponent(cardShape)}&post=1&city=${cityOpt}${cardFull ? '&full=1' : ''}${year ? `&year=${year}` : ''}`
     : `${link}/?record=1&w=${w}&h=${h}&fps=${fps}&dur=${duration}&style=${style}&city=${cityOpt}${pxOpt ? `&px=${pxOpt}` : ''}${zoomOpt ? `&zoom=${zoomOpt}` : ''}` +
-    (still ? `&still=1&shot=${shot}${noHud ? '&hud=0' : ''}` : '') + (fixedCam ? '&static=1' : '') + (benchMode ? '&bench=1' : '');
+    (still ? `&still=1&shot=${shot}${noHud ? '&hud=0' : ''}` : '') + (fixedCam ? '&static=1' : '') + (people ? '&people=1' : '') + (benchMode ? '&bench=1' : '');
   console.log(card ? `  drawing a ${cardShape} share card …` : still ? `  photographing ${style} / ${shot} at ${w}x${h} …` : `  filming ${duration}s at ${w}x${h}@${fps}fps …`);
   // a browser that never sends a frame (GPU trouble, blocked CDN) shouldn't hang the CLI forever;
   // a still is one frame, which on a software GPU can take a while for a big city

@@ -8,7 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { scanRepo } from '../src/scan.mjs';
+import { scanRepo, githubLogins } from '../src/scan.mjs';
+import { crowdOf } from '../web/people.js';
+import { yearsOf, yearOf, defaultYear } from '../web/year.js';
 
 const DAY = 86400;
 let clock = 1_600_000_000; // every commit a day after the last, so the history's order is the commits' order
@@ -278,6 +280,143 @@ check('each author\'s face: a commit of theirs, and their login when GitHub\'s n
   const head = git(dir, ['rev-parse', 'HEAD']).trim();
   return [[face('Ann').u, 'ann-h'], [face('Bob').u, undefined], [face('Bob').c, head.slice(0, 12)], [city.github, 'someone/the-repo'],
     [JSON.stringify(city).includes('example.com'), false]];
+});
+
+check('everyone who made a commit came, builder or not: when, how many commits, the file they began at', async () => {
+  const dir = repo();
+  const ann = 'Ann <ann@example.com>', bob = 'Bob <7+bob-h@users.noreply.github.com>';
+  const t0 = commit(dir, { 'a.js': src('a'), 'b.js': src('b') }, 'start', ann);
+  const t1 = commit(dir, { 'logo.png': 'not a building' }, 'picture', 'Cy <cy@example.com>');
+  const t2 = commit(dir, { 'b.js': src('b2'), 'logo.png': 'nor now' }, 'edit', bob);
+  commit(dir, { 'a.js': src('a2') }, 'edit', ann);
+  const city = await scanRepo(dir);
+  const people = city.people.map(([t, n, f, ...who]) => [t, n, city.files[f]?.p ?? null, ...who]);
+  // Ann is in authors (she built both); Bob and Cy built nothing, so they're named here
+  return [[JSON.stringify(people), JSON.stringify([[t0, 2, 'a.js', 0], [t1, 1, null, 'Cy'], [t2, 1, 'b.js', 'Bob', 'bob-h']])],
+    [city.authors.join(), 'Ann']];
+});
+
+check('a pull request merged with a merge commit says whose login is probably whose', async () => {
+  const dir = repo();
+  const who = n => `${n} <${n.toLowerCase()}@example.com>`;
+  commit(dir, { 'a.js': src('a') }, 'start', who('Ann'));
+  let k = 0;
+  // a pull request from `from`: a commit for each of `work` ([author, files]), merged as GitHub merges it
+  const pull = (from, ...work) => {
+    git(dir, ['checkout', '-q', '-b', `pull-${++k}`]);
+    for (const [by, files] of work) commit(dir, files, 'work', who(by));
+    git(dir, ['checkout', '-q', 'main']);
+    clock += DAY;
+    git(dir, ['merge', '-q', '--no-ff', '-m', `Merge pull request #${k} from ${from}/patch-${k}`, `pull-${k}`]);
+  };
+  pull('dee-h', ['Dee', { 'd.js': src('d') }], ['Dee', { 'd.js': src('d2') }]); // all hers (and she's a builder)
+  pull('hal9', ['Hal', { 'a.js': src('a2') }]);                                  // all his (he built nothing)
+  pull('eli-x', ['Eli', { 'a.js': src('a3') }], ['Ann', { 'a.js': src('a4') }]); // two people's work: nobody's login
+  pull('acme', ['Fay', { 'a.js': src('a5') }]);                                  // one login for two people, neither
+  pull('acme', ['Gus', { 'a.js': src('a6') }]);                                  // named so: an organisation's fork
+  const city = await scanRepo(dir);
+  const logins = Object.fromEntries(city.people.map(([, , , p, u]) => [typeof p === 'number' ? city.authors[p] : p, u ?? null]));
+  // (test made the merges.) A likely login is only here: faces has what's known, to link to
+  return [[JSON.stringify(logins), JSON.stringify({ Ann: null, Dee: 'dee-h', test: null, Hal: 'hal9', Eli: null, Fay: null, Gus: null })],
+    [city.faces.some(f => f.u), false]];
+});
+
+check('GitHub, when asked, says whose account made a commit', async () => {
+  const dir = repo();
+  git(dir, ['remote', 'add', 'origin', 'https://github.com/acme/thing.git']);
+  commit(dir, { 'a.js': src('a') }, 'start', 'Ann <ann@example.com>');
+  commit(dir, { 'a.js': src('a2') }, 'edit', 'Bo <old@example.com>');
+  commit(dir, { 'a.js': src('a3') }, 'edit', 'Bo <new@example.com>');
+  commit(dir, { 'a.js': src('a4') }, 'edit', 'Cy <7+cy-hub@users.noreply.github.com>');
+  commit(dir, { 'a.js': src('a5') }, 'edit', 'Di <di@example.com>');
+  const logins = city => Object.fromEntries(city.people.map(([, , , p, u]) => [typeof p === 'number' ? city.authors[p] : p, u ?? null]));
+  const heads = n => git(dir, ['log', '--format=%H', '--reverse']).trim().split('\n')[n];
+  let about;
+  // (GitHub knows Ann's address and Bo's old one, not his new one; nobody is asked about Cy, whose email says)
+  const ask = async (at, hashes) => { about = [at, hashes.length]; return new Map([[heads(0), 'ann-hub'], [heads(1), 'bo-hub']].filter(([h]) => hashes.includes(h))); };
+  const city = await scanRepo(dir, { ask }), plain = await scanRepo(dir);
+  return [[JSON.stringify(about), JSON.stringify(['acme/thing', 4])],
+    [JSON.stringify(logins(city)), JSON.stringify({ Ann: 'ann-hub', Bo: 'bo-hub', Cy: 'cy-hub', Di: null })],
+    [city.faces.some(f => f.u), false], // (as a likely login: for a face in the crowd, not a link)
+    [JSON.stringify(logins(plain)), JSON.stringify({ Ann: null, Bo: null, Cy: 'cy-hub', Di: null })]];
+});
+
+check('GitHub is asked about no more people than get an avatar', async () => {
+  const dir = repo(), n = 650;
+  git(dir, ['remote', 'add', 'origin', 'https://github.com/acme/thing.git']);
+  // (650 people, a commit each; the last of them made a second one, so they're the busiest)
+  let log = '';
+  for (let i = 0; i <= n; i++) {
+    const k = Math.min(i, n - 1), who = `P${k} <p${k}@example.com> ${clock += 60} +0000`;
+    log += `commit refs/heads/main\nauthor ${who}\ncommitter ${who}\ndata 1\nx\nM 100644 inline a.js\ndata ${String(i).length}\n${i}\n`;
+  }
+  execFileSync('git', ['-C', dir, 'fast-import', '--quiet'], { input: log });
+  git(dir, ['reset', '-q', '--hard']);
+  let about;
+  await scanRepo(dir, { ask: async (at, hashes) => { about = hashes; return new Map(); } });
+  const names = git(dir, ['log', '--reverse', '--format=%H %aN']).trim().split('\n').map(l => l.split(' '));
+  const asked = new Set(names.filter(([h]) => about.includes(h)).map(([, a]) => a));
+  return [[asked.size, 600], [asked.has('P0'), true], [asked.has('P620'), false]];
+});
+
+check('GitHub failing part of the way keeps what it had said', async () => {
+  const hashes = Array.from({ length: 250 }, (_, i) => i.toString(16).padStart(40, '0')), real = globalThis.fetch;
+  const run = async second => {
+    let calls = 0;
+    globalThis.fetch = async (url, { body, signal }) => {
+      if (++calls > 1) return second(signal);
+      const n = JSON.parse(body).query.match(/c\d+:object/g).length;
+      return Response.json({ data: { repository: Object.fromEntries(Array.from({ length: n }, (_, k) => [`c${k}`, { author: { user: { login: `u${k}` } } }])) } });
+    };
+    // (AbortSignal.timeout alone doesn't keep node running)
+    const awake = setTimeout(() => {}, 5000);
+    try { await githubLogins('token', 50)('acme/thing', hashes); return 'no error'; } catch (err) { return `${err.message}: ${err.said?.size} of them, ${calls} requests`; }
+    finally { globalThis.fetch = real; clearTimeout(awake); }
+  };
+  return [[await run(() => new Response('', { status: 502 })), 'GitHub answered 502: 100 of them, 2 requests'],
+    [await run(signal => new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)))), 'GitHub took too long to answer: 100 of them, 2 requests']];
+});
+
+check('a person under two names is one of the crowd', async () => {
+  const people = crowdOf({ start: 0, end: 100, authors: ['Ann Lee', 'Bo'], faces: [{ u: 'Ann-L' }, {}], people: [
+    [10, 2, -1, 'ann-l'],           // her login, before she set her name
+    [20, 5, 3, 0],                  // (her login, from her email)
+    [30, 1, 4, 'Annie', 'ann-l'],   // and a likely one
+    [40, 1, 5, 1], [50, 1, 6, 'bo'], // no login says these two are one
+    [60, 9, 7, 'helper[bot]'],
+  ] });
+  return [[JSON.stringify(people.map(p => [p.name, p.login ?? null, p.t, p.n, p.f])),
+    JSON.stringify([['Ann Lee', 'Ann-L', 10, 8, 3], ['Bo', null, 40, 1, 5], ['bo', null, 50, 1, 6]])]];
+});
+
+// (moves the clock to a day of a year, so the next commit is the day after)
+const on = (y, m, d) => { clock = Date.UTC(y, m - 1, d) / 1000; };
+check('a year in review: what went up and came down in it, who came, by UTC\'s calendar', async () => {
+  const dir = repo(), ann = 'Ann <1+ann@users.noreply.github.com>', bob = 'Bob <bob@example.com>', saved = clock;
+  try {
+    on(2021, 3, 1);
+    commit(dir, { 'a.js': src('a'), 'b.js': src('b'), 'old.js': src('old') }, 'start', ann);
+    on(2021, 12, 30); commit(dir, { 'nye.js': src('nye') }, 'new year\'s eve', ann); // 31 December
+    commit(dir, { 'c.js': src('c'), 'a.js': src('a2') }, 'new year\'s day', bob); // 1 January 2022
+    on(2022, 5, 1);
+    commit(dir, { 'old.js': null }, 'gone', bob);
+    commit(dir, { 'c.js': src('c2'), 'package.json': '{}\n' }, 'more', 'robot[bot] <r@example.com>');
+    git(dir, ['checkout', '-q', '-b', 'side']); commit(dir, { 'd.js': src('d') }, 'side', ann);
+    git(dir, ['checkout', '-q', 'main']); merge(dir, 'side');
+    on(2024, 6, 1); commit(dir, { 'a.js': src('a3') }, 'later', ann);
+    const city = await scanRepo(dir), first = yearOf(city, 2021), y = yearOf(city, 2022);
+    const pick = v => [v.commits, v.before, v.built, v.torn, v.worked, v.people, v.newcomers].join(' ');
+    return [
+      [yearsOf(city).join(' '), '2021 2022 2024'], [yearOf(city, 2023), null],
+      [first.kind, 'founding'], [pick(first), '2 0 4 0 0 1 1'], [first.months.join(''), '001000000001'],
+      // four commits and a merge, whose maker (test) came too; the bot isn't one of the people; deleting
+      // old.js isn't work on it
+      [pick(y), '4 4 3 1 1 3 2'], [y.months.join(''), '100030000000'],
+      [y.busiest.path + y.busiest.commits, 'c.js2'], [yearOf(city, 2024).kind, 'quiet'],
+      // January looks back; a year with nothing in it gives the last one that had something
+      [defaultYear(city, new Date(2025, 0, 5)), 2024], [defaultYear(city, new Date(2024, 0, 5)), 2022], [defaultYear(city, new Date(2030, 6, 1)), 2024], [defaultYear(city, new Date(2020, 6, 1)), 2021],
+    ];
+  } finally { clock = saved; }
 });
 
 check('a file there before the commits read has no builder', async () => {

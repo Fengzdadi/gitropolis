@@ -14,6 +14,8 @@ import { rubbleMesh, RUBBLE_VERTEX } from './rubble.js';
 import { PERF, HEAP, timed } from './perf.js';
 import { startWaiting } from './waiting.js';
 import { openShareDialog, drawCard } from './card.js';
+import { yearsOf, yearOf, defaultYear } from './year.js';
+import { crowdOf, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 import { canvasPNG } from './png.js';
 
 const params = new URLSearchParams(location.search);
@@ -186,6 +188,7 @@ const REC = params.get('record') ? {
   fps: +params.get('fps') || 30, dur: +params.get('dur') || 20,
   still: !!params.get('still'), shot: params.get('shot') || 'hero', hud: params.get('hud') !== '0',
   fixed: !!params.get('static'), bench: !!params.get('bench'), // camera holds the establishing shot (GIFs compress far better)
+  people: !!params.get('people'), // films: who came when
 } : null;
 const viewW = () => REC ? REC.w : innerWidth;
 const viewH = () => REC ? REC.h : innerHeight;
@@ -288,8 +291,10 @@ function fitFrame(aspect = viewW() / viewH(), bands = clearBands(), only = null)
 }
 // the share of the screen height the overlays take at the top (title, date) and the bottom (timeline,
 // links); recordings have no overlays, only the title painted into the frame
+let footBand = 0; // (how much of a recording's height that lawn takes)
 function clearBands() {
-  if (REC) return REC.hud ? { top: 0.24, bottom: 0.04 } : { top: 0.05, bottom: 0.05 }; // the title block, painted into the frame
+  // the title block, painted into the frame (and in a film of who joined, the lawn they gather on)
+  if (REC) return REC.hud ? { top: 0.24, bottom: 0.04 + footBand } : { top: 0.05, bottom: 0.05 };
   const H = innerHeight, pad = 14;
   let top = 0, bottom = 0;
   for (const el of document.querySelectorAll('#hud, #date, #bar, #links')) {
@@ -325,6 +330,7 @@ if (layout?.camera) { planCamera(layout.camera); controls.update(); }
 const shared = {
   uTime: { value: 0 },
   uTimeline: { value: 0 },
+  uUntil: { value: 9 }, // a picture of the city as it stood on a day: when that was, along the timeline (9: no such day)
   uPx: { value: 1 }, // world size of one art pixel (pixel style)
   uWave: { value: 0 }, // water ripple clock; held still in static films, where moving water would bloat GIFs
   uFogColor: { value: FOG },
@@ -796,8 +802,12 @@ const pix = PIXEL ? createPixelPipeline(renderer, scene, camera, { pixel: ART_PX
 const renderFrame = () => pix ? pix.render() : composer.render();
 composer.addPass(new OutputPass());
 
-addEventListener('resize', () => {
+// (a share card or film being shot has the camera at its own shape: the window's new one waits till it's done)
+let staged = false, resized = false;
+function fitWindow() {
   if (REC) return;
+  if (staged) { resized = true; return; }
+  resized = false;
   if (camera.isOrthographicCamera) { camera.left = -ISO_H * innerWidth / innerHeight; camera.right = -camera.left; }
   else camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -806,7 +816,8 @@ addEventListener('resize', () => {
   shared.uPixel.value = renderer.getPixelRatio() * innerHeight * 0.5;
   pix?.resize();
   if (PIXEL && layout?.camera && !userMoved) planCamera(layout.camera);
-});
+}
+addEventListener('resize', fitWindow);
 
 // ------------------------------------------------------------ HUD + timeline
 const $ = s => document.querySelector(s);
@@ -908,12 +919,24 @@ $('#share').onclick = async () => {
     setTimeout(() => { $('#share').textContent = 'share'; }, 1800);
     return;
   }
+  openShare();
+};
+function openShare(kind) {
   const share = shareInfo();
   // a person's link previews with their card, drawn when first asked for: ask now, so it's ready
   // by the time the link is posted
   if (route && share.info.person) fetch(`/api/card/${route[1]}/${route[2]}.png${new URL(share.link).search}`).catch(() => {});
-  openShareDialog(share);
-};
+  if (route && share.year) fetch(`/api/card/${route[1]}/${route[2]}.png?year=${share.year.year}`).catch(() => {});
+  openShareDialog({ ...share, kind });
+}
+// The year in review the share dialog offers: the one the address asks for (?year=2024; one with no
+// commits in it isn't there to be shown), or the one people are looking back on now
+const YEAR = data.start && (yearsOf(data).find(y => String(y) === params.get('year')) ?? defaultYear(data));
+// (a city scanned here may be of a private repo, so its card gives the site's address and not the repo's)
+function yearInfo(year, owner, repo) {
+  const link = route ? `${shareLink}?year=${year}` : shareLink;
+  return { owner, repo, link, url: link.replace(/^https:\/\//, ''), ...yearOf(data, year), lit: !!litIn(year) };
+}
 // what a share card or film says about this city
 function shareInfo() {
   let [owner, repo] = route ? [route[1], route[2]] : data.name.includes('/') ? data.name.split('/').slice(-2) : ['', data.name];
@@ -944,15 +967,58 @@ function shareInfo() {
       },
       url: link.replace(/^https:\/\//, ''),
       ...(p && { person: p }),
+      // (a film of the whole city can show who came when)
+      ...(!p && crowd.length > 1 && { crowd }),
     },
+    ...(!p && YEAR && { year: yearInfo(YEAR, owner, repo) }),
   };
+}
+// Everyone who made a commit, in the order they came (not only those a building is named for). A film
+// can show them arriving, and name the busiest: on a sign over the building each began at, when it's
+// one of the city's and was standing by the time they came. hold: how long a sign is up, along the timeline.
+const crowd = crowdOf(data), pace = paceOf(crowd, data); // (pace: a people film's clock)
+function crowdFilm(signs, hold) {
+  const named = signs ? namedOf(crowd, signs, hold, p => p.f >= 0 && B[p.f].w > 0.01 && B[p.f].born <= p.at) : [], spot = new THREE.Vector3();
+  // who has come by `on` of the telling, and the signs up then, each with its spot as a share of the
+  // frame (the camera's as it last drew). The finished city stands without signs.
+  return on => ({
+    n: arrived(crowd, on), done: on >= 1,
+    signs: named.filter(p => on < 1 && p.on <= on && on < p.on + hold).map(p => {
+      const b = B[p.f];
+      spot.set(b.x, b.y + b.h, b.z).project(camera);
+      return { p, x: spot.x * 0.5 + 0.5, y: 0.5 - spot.y * 0.5 };
+    }),
+  });
+}
+// A year's card lights the buildings put up in it, as one person's are lit on theirs: litIn says which
+// (null when there's nothing to tell apart: none were, or next to nothing else was standing)
+function litIn(year) {
+  const from = Date.UTC(year, 0, 1) / 1000, to = Date.UTC(year + 1, 0, 1) / 1000, on = [];
+  let standing = 0;
+  files.forEach((f, i) => {
+    if (f.born >= to || f.gone && f.died < to) return;
+    standing++;
+    if (f.born >= from) on.push(i);
+  });
+  return on.length && on.length < standing * 0.9 ? on : null;
+}
+const focusChanged = () => { buildings.geometry.attributes.aFocus.needsUpdate = true; marks.geometry.attributes.aOn.needsUpdate = true; };
+function lightYear(year) {
+  const on = litIn(year);
+  if (!on) return;
+  focusAttr.fill(0);
+  for (const i of on) focusAttr[i] = 1;
+  shared.uFocus.value = N; shared.uLit.value = 1;
+  marks.material.uniforms.uMarks.value = on.length <= MARKS_UPTO ? 1 : 0;
+  focusChanged();
 }
 // Share cards and films: the city framed for artW × artH art pixels, rendered off screen. While a
 // stage is up the live view holds still; ending it puts the camera, the timeline and the flashes back.
-let staged = false;
-function stageCity(artW, artH, bands) {
+function stageCity(artW, artH, bands, { signs = 0, hold = 0, year = null } = {}) {
+  const crowdAt = crowdFilm(signs, hold);
   const keep = { l: camera.left, r: camera.right, zoom: camera.zoom, pos: camera.position.clone(), target: controls.target.clone(),
-    tl: shared.uTimeline.value, focus: shared.uFocus.value, hover: shared.uHover?.value, heat: heat.slice(), playing };
+    tl: shared.uTimeline.value, focus: shared.uFocus.value, hover: shared.uHover?.value, heat: heat.slice(), playing,
+    lit: shared.uLit.value, marks: marks.material.uniforms.uMarks.value, on: year && focusAttr.slice() };
   staged = true; playing = false;
   camera.left = -ISO_H * artW / artH; camera.right = -camera.left;
   const fit = fitFrame(artW / artH, bands);
@@ -966,26 +1032,41 @@ function stageCity(artW, artH, bands) {
   aimPixel(fit.center, fit.zoom);
   // someone's buildings lit stay lit: the card is theirs (any other focus is the live view's own)
   if (lit < 0) shared.uFocus.value = -1;
+  if (year) lightYear(year);
   if (shared.uHover) shared.uHover.value = -1;
   // (and the pixel city's per-building state brought up to date: a card drawn headless has had no frame yet)
   const calm = () => { heat.fill(0); buildings.geometry.attributes.aHeat.needsUpdate = true; studio?.update?.(); };
   return {
     // the finished city, no commit flashes
-    still() { setTimeline(1); calm(); return pix.capture(artW, artH); },
-    // a film: rewind, then each frame moves the history on to u (0..1) and lets dt seconds pass
+    // (a year's: as it stood when the year was over. A building takes a moment of the timeline to go up,
+    // so the clock runs on by that much, and uUntil keeps out what was only begun after)
+    still() {
+      const over = year ? t01(Date.UTC(year + 1, 0, 1) / 1000) : 1;
+      if (over < 1) shared.uUntil.value = over;
+      setTimeline(over < 1 ? over * 0.97 + 0.03 : 1); calm(); return pix.capture(artW, artH);
+    },
+    // a film: rewind, then each frame moves the telling on to u (0..1) and lets dt seconds pass. (The
+    // history is as far on as the telling, but in a film of the people: that one keeps their pace.)
     rewind(seconds) { setTimeline(0); calm(); setFlashSeconds(seconds); },
-    frame(u, dt) { moveTimeline(u); tick(dt); return { img: pix.capture(artW, artH), date: fmtDate(data.start + u * span) }; },
+    frame(u, dt) {
+      const at = signs ? pace(u) : u;
+      moveTimeline(at); tick(dt);
+      return { img: pix.capture(artW, artH), date: fmtDate(data.start + at * span), crowd: crowdAt(u) };
+    },
     end() {
+      shared.uUntil.value = 9;
+      if (year) { focusAttr.set(keep.on); shared.uLit.value = keep.lit; marks.material.uniforms.uMarks.value = keep.marks; focusChanged(); }
       camera.left = keep.l; camera.right = keep.r; camera.zoom = keep.zoom; camera.updateProjectionMatrix();
       camera.position.copy(keep.pos); controls.target.copy(keep.target); camera.lookAt(keep.target);
       setTimeline(keep.tl); shared.uFocus.value = keep.focus; if (shared.uHover) shared.uHover.value = keep.hover;
       heat.set(keep.heat); buildings.geometry.attributes.aHeat.needsUpdate = true;
       setFlashSeconds(INTRO_SECONDS / speed);
       playing = keep.playing; staged = false; syncPlay();
+      if (resized) fitWindow();
     },
   };
 }
-const captureCity = (artW, artH, bands) => { const st = stageCity(artW, artH, bands); try { return st.still(); } finally { st.end(); } };
+const captureCity = (artW, artH, bands, year) => { const st = stageCity(artW, artH, bands, { year }); try { return st.still(); } finally { st.end(); } };
 
 // the deleted files come down in the order they went (they're last in files, sorted by when): the
 // next to go, as the timeline moves on
@@ -1557,10 +1638,11 @@ async function record() {
   const pivot = new THREE.Vector3();
 
   // pixel art keeps its isometric angle: the film is a slow push-in and drift from the whole city
-  // to its landmark, done with the orthographic zoom
+  // to its landmark, done with the orthographic zoom. (Not when it's of who joined: that one ends on
+  // the whole city and everyone in front of it, as a team photo is taken.)
   const baseCam = layout?.camera || { az: 45, el: 30, dist: 1, target: [0, 0] };
   function shotPixel(u) {
-    const push = REC.fixed ? 0 : smooth(0.35, 1, u);
+    const push = REC.fixed || mob ? 0 : smooth(0.35, 1, u);
     if (!FIT || FIT.aspect !== viewW() / viewH() || FIT.h !== viewH()) FIT = fitFrame();
     aimPixel(FIT.center.clone().lerp(hubPos, push), FIT.zoom * (1 + 2.0 * push * push));
   }
@@ -1600,12 +1682,69 @@ async function record() {
   const stats = `${LIVE.toLocaleString()} buildings · ${data.stats.loc.toLocaleString()} LOC · ${data.stats.commits.toLocaleString()} commits`;
   const v = new THREE.Vector3();
 
-  // pixel art: district names as the live view's signs (paper, ink edge, a post down to the spot),
-  // the biggest few on a whole-city shot and more on a close-up, clear of the title block
+  // --people (pixel art): who joined. Everyone gathers on a lawn along the foot of the picture as
+  // they come, how many so far is counted under the commits, and the busiest are named. (The history
+  // plays over two thirds of the film: a name sign every half second or so of it, each up for a
+  // second and a half.) Half a second after the last of them the photo is taken: a camera's flash,
+  // and how many built it, large.
+  const mob = PIXEL && REC.people && REC.hud && !REC.still && crowd.length > 1 ? crowd : null;
+  const playS = REC.dur * 0.67, crowdAt = crowdFilm(mob ? Math.round(playS * 2) : 0, 1.5 / playS);
+  const gather = mob && gatheringOf(mob, Math.ceil(REC.w / ART_PX), Math.round(REC.h * 0.24 / ART_PX), Math.max(1, Math.floor(46 * S / ART_PX)));
+  const footH = gather ? gather.h * ART_PX : 0;
+  if (mob) { footBand = footH / REC.h; FIT = null; await loadFaces(mob); } // (the city is framed clear of it)
+  let told = 0, since = 0; // how far on the telling is (0..1), and the frames since everyone had come
+
+  const year = t => new Date(t * 1000).getFullYear();
+  // pixel art: the words are on paper, as a share card's are, so they read on water as well as on grass.
+  // (U: S, but no more than a narrow picture has room for)
+  const U = Math.min(S, REC.w / 1400), HUD_FONT = studio?.style.font;
+  const HUD_INK = '#14121c', HUD_SOFT = '#4a4458', HUD_PAPER = '#f2efe9', HUD_ACCENT = '#c0413b';
+  const type = (px, w = 400) => { g.font = `${w} ${Math.round(px * U)}px ${HUD_FONT}`; g.letterSpacing = UNJOINED; };
+  const wide = (txt, px, w) => { type(px, w); return Math.ceil(g.measureText(txt).width); };
+  const say = (txt, x, y, px, color = HUD_INK, align = 'left') => { type(px); g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(txt, x, y); };
+  const paper = ({ x, y, w, h }) => {
+    const b = Math.max(2, Math.round(4 * U)), sh = Math.max(3, Math.round(6 * U));
+    g.fillStyle = HUD_INK; g.fillRect(x + sh, y + sh, w, h); g.fillRect(x, y, w, h);
+    g.fillStyle = HUD_PAPER; g.fillRect(x + b, y + b, w - b * 2, h - b * 2);
+  };
+  const folk = n => `${n.toLocaleString()} ${n === 1 ? 'person' : 'people'}`;
+  // where each sheet goes and what the title one says, the same for the whole film (once the fonts are in)
+  let sheets = null;
+  function layHud() {
+    const m = Math.round(40 * U), P = Math.round(20 * U), gap = Math.round(14 * U), film = !REC.still;
+    const box = (right, y, w, h) => ({ x: right ? REC.w - m - Math.round(w) : m, y: Math.round(y), w: Math.round(w), h: Math.round(h) });
+    const zeros = txt => txt.replace(/\d/g, '0'); // (room for any number that long)
+    const total = commits.length.toLocaleString();
+    const date = film && box(true, m, Math.max(wide('0000-00', 60), wide(zeros(`commit ${total} / ${total}`), 17)) + P * 2, P * 2 + 74 * U);
+    const count = mob && box(true, m + date.h + gap, wide(zeros(folk(mob.length)), 30) + P * 2, P * 2 + 22 * U);
+    const built = mob && box(true, m + date.h + gap, wide(`built by ${folk(mob.length)}`, 46) + P * 2, P * 2 + 33 * U);
+    // the title: no wider than the right-hand sheets leave it
+    const max = REC.w - m * 2 - P * 2 - (film ? Math.max(date.w, built?.w ?? 0) + gap : 0);
+    const cut = (txt, px) => { if (wide(txt, px) <= max) return txt; while (txt.length > 1 && wide(`${txt}…`, px) > max) txt = txt.slice(0, -1); return `${txt.trimEnd()}…`; };
+    let np = 76; while (np > 30 && wide(data.name, np) > max) np -= 2;
+    const lines = [[cut(data.name, np), np, 52, HUD_INK],
+      [cut(`${year(data.start)}–${year(data.end)}   ·   ${LIVE.toLocaleString()} files   ·   ${data.stats.loc.toLocaleString()} lines`, 17), 17, 88, HUD_SOFT]];
+    const id = data.identity;
+    if (layout && id) {
+      lines.push(['built like ', 30, 130, HUD_SOFT, CITY_PHRASE[layout.kind]]);
+      if (layout.kind === id.city) id.reasons.slice(0, 2).forEach((r, k) => lines.push([cut(r, 15), 15, 160 + k * 22, HUD_SOFT]));
+    }
+    const title = box(false, m, Math.max(...lines.map(([txt, px, , , more = '']) => wide(txt + more, px))) + P * 2, P * 2 + (lines[lines.length - 1][2] + 3) * U);
+    const tag = box(true, 0, wide('gitropolis', 14) + P * 1.2, 28 * U);
+    tag.y = Math.round(REC.h - (footH ? footH + gap : m) - tag.h);
+    // (what a city's signs keep clear of)
+    const reserved = [title, date, built, tag, footH && { x: 0, y: REC.h - footH, w: REC.w, h: footH }].filter(Boolean).map(b => ({ x: b.x - 8 * U, y: b.y - 8 * U, w: b.w + 22 * U, h: b.h + 22 * U }));
+    return { P, date, count, built, title, tag, lines, reserved };
+  }
+
+  // district names as the live view's signs (paper, ink edge, a post down to the spot), the biggest few on
+  // a whole-city shot and more on a close-up, clear of the sheets. Gives those there's room for: their
+  // boxes, and how to draw them.
   function pixelSigns() {
     const fs = Math.round(16 * S), pad = Math.round(6 * S), bw = Math.max(2, Math.round(2 * S)), post = Math.round(10 * S);
-    g.font = `400 ${fs}px ${studio.style.uiFont || studio.style.font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '0px';
-    const shown = ZOOM > 1.5 ? labelEls.length : 6, P0 = 72 * S;
+    const set = () => { g.font = `400 ${fs}px ${studio.style.uiFont || studio.style.font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = UNJOINED; };
+    set();
+    const shown = ZOOM > 1.5 ? labelEls.length : 6;
     const boxes = labelEls.map(({ n, p }, k) => {
       if (k >= shown || shared.uTimeline.value < n.born) return null;
       v.copy(p).project(camera);
@@ -1614,18 +1753,54 @@ async function record() {
       const x = (v.x * 0.5 + 0.5) * REC.w, y = (-v.y * 0.5 + 0.5) * REC.h - post - h / 2;
       return { txt: n.data.name, x, y, w, h, foot: y + h / 2 + post };
     });
-    const reserved = REC.hud ? [{ x: P0 + 260 * S, y: P0 + 110 * S, w: 560 * S, h: 260 * S }] : [];
-    if (REC.hud && !REC.still) reserved.push({ x: REC.w - P0 - 150 * S, y: P0 + 50 * S, w: 340 * S, h: 120 * S }); // the date
-    placeLabels(boxes, reserved).forEach((ok, k) => {
-      if (!ok) return;
-      const b = boxes[k], x0 = Math.round(b.x - b.w / 2), y0 = Math.round(b.y - b.h / 2);
-      g.fillStyle = '#14121c';
-      g.fillRect(Math.round(b.x - bw / 2), y0 + b.h, bw, b.foot - y0 - b.h); // the post
-      g.fillRect(x0 + bw, y0 + bw, b.w, b.h); // shadow
-      g.fillRect(x0, y0, b.w, b.h);
-      g.fillStyle = '#f2efe9'; g.fillRect(x0 + bw, y0 + bw, b.w - bw * 2, b.h - bw * 2);
-      g.fillStyle = '#14121c'; g.fillText(b.txt, b.x, b.y + S);
-    });
+    const fit = placeLabels(boxes, (sheets?.reserved ?? []).map(r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h })));
+    const signs = boxes.filter((_, k) => fit[k]);
+    return {
+      boxes: signs.map(b => ({ x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w + bw, h: b.h + bw })),
+      draw() {
+        set();
+        for (const b of signs) {
+          const x0 = Math.round(b.x - b.w / 2), y0 = Math.round(b.y - b.h / 2);
+          g.fillStyle = '#14121c';
+          g.fillRect(Math.round(b.x - bw / 2), y0 + b.h, bw, b.foot - y0 - b.h); // the post
+          g.fillRect(x0 + bw, y0 + bw, b.w, b.h); // shadow
+          g.fillRect(x0, y0, b.w, b.h);
+          g.fillStyle = '#f2efe9'; g.fillRect(x0 + bw, y0 + bw, b.w - bw * 2, b.h - bw * 2);
+          g.fillStyle = '#14121c'; g.fillText(b.txt, b.x, b.y + S);
+        }
+      },
+    };
+  }
+
+  function pixelOverlay() {
+    sheets ??= layHud();
+    const { P, date, count, built, title, tag, lines, reserved } = sheets;
+    const now = mob && crowdAt(told), signs = pixelSigns();
+    const taken = now && now.done ? since++ / REC.fps - 0.5 : -1; // seconds since the photo was taken
+    if (now) {
+      g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(now.n, 1 / REC.fps, taken), 0, REC.h - footH, gather.w * ART_PX, footH);
+      drawSigns(g, now.signs.map(s => ({ p: s.p, x: s.x * REC.w, y: s.y * REC.h })), { W: REC.w, H: REC.h - footH, m: 24 * S, fs: Math.round(16 * S), font: HUD_FONT, art: ART_PX,
+        reserved: [...reserved, ...signs.boxes], over: signs.draw });
+    } else signs.draw();
+    paper(title);
+    for (const [txt, px, y, color, more] of lines) {
+      say(txt, title.x + P, title.y + P + y * U, px, color);
+      if (more) say(more, title.x + P + wide(txt, px), title.y + P + y * U, px, HUD_ACCENT);
+    }
+    if (date) { // films: the date and commit count tick along in the top-right corner
+      const right = date.x + date.w - P;
+      paper(date);
+      say(fmtDate(data.start + shared.uTimeline.value * span), right, date.y + P + 41 * U, 60, HUD_INK, 'right');
+      say(`commit ${ci.toLocaleString()} / ${commits.length.toLocaleString()}`, right, date.y + P + 72 * U, 17, HUD_SOFT, 'right');
+      if (now) {
+        const b = taken >= 0 ? built : count;
+        paper(b);
+        say(taken >= 0 ? `built by ${folk(now.n)}` : folk(now.n), right, b.y + P + (taken >= 0 ? 31 : 20) * U, taken >= 0 ? 46 : 30, HUD_INK, 'right');
+      }
+    }
+    paper(tag);
+    say('gitropolis', tag.x + tag.w / 2, tag.y + tag.h / 2 + 5 * U, 14, HUD_INK, 'center');
+    if (taken >= 0 && taken < 0.2) { g.globalAlpha = 0.9 - taken * 4.5; g.fillStyle = HUD_PAPER; g.fillRect(0, 0, REC.w, REC.h); g.globalAlpha = 1; }
   }
 
   // quiet, print-like typography for the lit styles
@@ -1633,8 +1808,8 @@ async function record() {
     const ST = studio.style;
     g.drawImage(renderer.domElement, 0, 0, REC.w, REC.h);
     if (!REC.hud) return;
+    if (PIXEL) return pixelOverlay();
     const pad = 72 * S;
-    const year = t => new Date(t * 1000).getFullYear();
     g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.letterSpacing = '0px';
     g.fillStyle = ST.ink; g.font = `400 ${Math.round(76 * S)}px ${ST.font}`;
     g.fillText(data.name, pad, pad + 60 * S);
@@ -1650,7 +1825,6 @@ async function record() {
         id.reasons.slice(0, 2).forEach((r, k) => g.fillText(r, pad, pad + (178 + k * 22) * S));
       }
     }
-    if (PIXEL) pixelSigns(); else {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = `${ST.labelCase === 'upper' ? 500 : 400} ${Math.round((ST.labelCase === 'upper' ? 13 : 19) * S)}px ${ST.labelCase === 'upper' ? 'Inter, sans-serif' : ST.font}`;
     g.letterSpacing = ST.labelCase === 'upper' ? `${Math.round(3 * S)}px` : '0px';
@@ -1667,7 +1841,6 @@ async function record() {
     if (!REC.still) reserved.push({ x: REC.w - pad - 150 * S, y: pad + 50 * S, w: 340 * S, h: 120 * S });
     placeLabels(boxes, reserved).forEach((ok, k) => { if (ok) g.fillText(boxes[k].txt, boxes[k].x, boxes[k].y); });
     g.letterSpacing = '0px';
-    }
     if (!REC.still) {
       // films: the date and commit count tick along in the top-right corner
       g.textAlign = 'right'; g.textBaseline = 'alphabetic';
@@ -1736,7 +1909,7 @@ async function record() {
     g.fillText('made with gitropolis', REC.w - pad * 0.6, REC.h - pad * 0.5);
   }
 
-  if (studio) await Promise.all([document.fonts.load(`400 64px ${studio.style.font}`), document.fonts.load(`400 16px ${studio.style.uiFont || 'Inter'}`)]);
+  if (studio) await Promise.all([document.fonts.load(`400 64px ${studio.style.font}`), document.fonts.load(`400 16px ${studio.style.uiFont || 'Inter'}`), ...(PIXEL ? [document.fonts.load(`600 16px ${studio.style.font}`)] : [])]);
   if (REC.still) {
     setTimeline(1);
     heat.fill(0);
@@ -1761,8 +1934,9 @@ async function record() {
 
   for (let i = 0; i < total; i++) {
     const u = i / (total - 1);
-    moveTimeline(Math.min(1, Math.max(0, (u - 0.03) / 0.67)));
-    if (!REC.fixed && u > 0.86 && shared.uFocus.value !== hub) focus(hub);
+    told = Math.min(1, Math.max(0, (u - 0.03) / 0.67));
+    moveTimeline(mob ? pace(told) : told); // (the people's film keeps their pace, not the calendar's)
+    if (!REC.fixed && !mob && u > 0.86 && shared.uFocus.value !== hub) focus(hub);
     tick(dt);
     shot(u);
     renderFrame();
@@ -1783,7 +1957,7 @@ if (CARD && pix && layout) {
   // ?card=social is the site's own picture at GitHub's 1280×640 for the repository's social preview
   const social = CARD === 'social', brand = CARD === 'brand' || social;
   const format = social ? 'social' : CARD === 'brand' ? 'brand' : CARD === 'og' ? 'landscape' : CARD;
-  const info = shareInfo().info;
+  const about = shareInfo(), info = params.has('year') && about.year ? { annual: about.year } : about.info;
   if (brand) Object.assign(info, { owner: '', repo: 'gitropolis', lead: 'your git repo as ', phrase: 'a pixel-art city', url: 'gitropolis.dev' });
   drawCard(format, info, captureCity, { k: social ? 1 : 2, full: brand || params.has('full') })
     .then(canvasPNG)
@@ -1793,6 +1967,9 @@ if (CARD && pix && layout) {
     })
     .catch(err => { window.__card = `error: ${err?.message || err}`; if (params.get('post')) fail(err?.message || err); });
 }
+
+// a link to a year (?year=2024) opens on its card
+if (!CARD && !REC && params.has('year') && pix && layout && YEAR && lit < 0) openShare('year');
 
 // poke at the city from the console with ?debug
 if (params.has('debug')) window.__city = { px: PIXEL ? ART_PX : null, data, root, B, unit, camera, controls, setTimeline, focus, shared, bloom, scene, renderer, studio };
