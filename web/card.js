@@ -4,6 +4,7 @@
 // The city is rendered off screen at art resolution and every art pixel becomes a 2×2 block, so the
 // pixels survive a social network's JPEG recompression and stay crisp on phone screens.
 import { canvasPNG } from './png.js';
+import { loadFace, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 
 const INK = '#14121c', SOFT = '#4a4458', PAPER = '#f2efe9', ACCENT = '#c0413b', BAR_OFF = '#cdc8d2';
 const FONT = "'Pixelify Sans', monospace";
@@ -32,32 +33,13 @@ async function fontsReady() {
   await Promise.race([Promise.all([document.fonts.load(`600 40px ${FONT}`), document.fonts.load(`400 20px ${FONT}`)]), new Promise(r => setTimeout(r, 2500))]);
 }
 
-// a person's avatar, fetched large enough to shrink to any face on a card (null when it can't be had:
-// no avatar, offline, or a host that won't let a canvas read it)
+// a person's avatar is fetched large enough to shrink to any face on a card
 const FACE_SRC = 256; // (the biggest face, a story's at 3×, is ~215 art pixels)
-function loadFace(src) {
-  let url;
-  try { url = new URL(src); } catch { return Promise.resolve(null); }
-  url.searchParams.set('s', String(FACE_SRC)); // (GitHub's avatars come in any size asked for)
-  return new Promise(resolve => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = c.height = FACE_SRC;
-      const g = c.getContext('2d');
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(img, 0, 0, FACE_SRC, FACE_SRC);
-      try { g.getImageData(0, 0, 1, 1); resolve(c); } catch { resolve(null); }
-    };
-    img.onerror = () => resolve(null);
-    setTimeout(() => resolve(null), 4000);
-    img.src = url;
-  });
-}
-async function prepare(info) {
+// (people: a film that shows who came when wants their faces too)
+async function prepare(info, people) {
   await fontsReady();
-  if (info.person && info.person.pix === undefined) info.person.pix = await loadFace(info.person.img);
+  if (info.person && info.person.pix === undefined) info.person.pix = await loadFace(info.person.img, FACE_SRC);
+  if (people && info.crowd) await loadFaces(info.crowd);
 }
 // the face as pixel art on the card's own grid: one pixel of it per art pixel, as fine as the city
 // around it (shrunk from too few, a detailed avatar turns to mush)
@@ -75,9 +57,9 @@ function pixelFace(p, n) {
 }
 
 // where the text goes on a W × H design (and so the bands the city keeps clear of), and how to paint it
-function layout(g, format, info, { W, H, full, scale }) {
+function layout(g, format, info, { W, H, full, scale, people }) {
   const lead = info.lead ?? 'built like '; // what comes before the phrase
-  const font = (px, w = 400) => { g.font = `${w} ${px}px ${FONT}`; };
+  const font = (px, w = 400) => { g.font = `${w} ${px}px ${FONT}`; g.letterSpacing = UNJOINED; };
   const width = (txt, px, w) => { font(px, w); return g.measureText(txt).width; };
   // largest size (down to a floor) at which a line fits
   const fit = (txt, px, max, w = 600, min = 14) => { while (px > min && width(txt, px, w) > max) px -= 1; return px; };
@@ -105,6 +87,7 @@ function layout(g, format, info, { W, H, full, scale }) {
   const text = (txt, x, y, px, color = INK, w = 400, align = 'left') => {
     font(px, w); g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(txt, x, y);
   };
+  if (info.annual) return yearLayout(info.annual, format, { W, H, width, fit, short, wrap, panel, text, g });
   // the history as a strip of pixel bars, red where it was busiest
   const spark = (x, y, w, h, fs = 14) => {
     const n = Math.max(8, Math.floor(w / 6)), bars = info.activity(n), bw = w / n;
@@ -224,20 +207,59 @@ function layout(g, format, info, { W, H, full, scale }) {
     const tagH = P * 2 + np + z(30), urlP = fit(info.url, z(16), W - M * 2 - z(14) * 2, 600, 11), url = short(info.url, urlP, W - M * 2 - z(14) * 2);
     const urlW = width(url, urlP, 600) + z(14) * 2, urlH = urlP + z(14) * 2, stack = M + tagW + z(16) + urlW > W - M;
     bands = { top: 0, bottom: 0, fill: format === 'story' ? 2.8 : 1.8 }; // how far past 'fits' it may zoom
-    paint = date => {
+    const dp = z(26), dw = width('0000-00', dp, 600) + z(14) * 2, dh = dp + z(14) * 2;
+    // A film of who joined (people): the foot of the picture is the lawn they gather on, a strip
+    // right across it. So the tag and the address move up to the top corner, the city is framed clear
+    // of the strip, and how many have come so far is counted under the date. (art: one art pixel, in
+    // the design's units.)
+    const crowd = people ? info.crowd : null, art = 2 / g.getTransform().a;
+    const gather = crowd && gatheringOf(crowd, Math.round(W / art), Math.round(H * (format === 'story' ? 0.2 : 0.24) / art), Math.max(1, Math.floor(z(46) / art)));
+    const footH = crowd ? gather.h * art : 0;
+    if (crowd) bands.bottom = footH / H;
+    const x = M, y = crowd ? M : H - M - tagH;
+    const ux = crowd || stack ? M : W - M - urlW, uy = crowd ? y + tagH + z(12) : stack ? y - z(12) - urlH : H - M - urlH;
+    // (a line of text in runs of its own size and colour, from cx along the baseline by)
+    const runs = (list, cx, by) => { for (const [t, px, color, w] of list) { text(t, cx, by, px, color, w); cx += width(t, px, w); } };
+    const runsW = list => list.reduce((s, [t, px, , w]) => s + width(t, px, w), 0);
+    const count = n => [[n.toLocaleString('en'), z(40), ACCENT, 600], [n === 1 ? ' person' : ' people', z(18), SOFT, 400]];
+    const cw = crowd && runsW(count(crowd.length)) + z(14) * 2, ch = z(40) + z(14) * 2 - z(6), cy = M + dh + z(12);
+    // and the film's last look, everyone there: the number big, between the top corners where it
+    // fits there and under them where it doesn't
+    const sum = crowd && [[crowd.length.toLocaleString('en'), z(64), ACCENT, 600], [' people', z(32), INK, 600]];
+    const years = info.years[1] !== info.years[0] ? `${info.years[0]}–${info.years[1]}` : String(info.years[0]);
+    const lw = crowd && runsW(sum) + P * 2 + z(32), lh = P * 2 + z(20) + z(64) + z(30), lx = Math.round((W - lw) / 2);
+    const ly = lx > M + Math.max(tagW, urlW) + z(16) && lx + lw < W - M - dw - z(16) ? M : Math.max(uy + urlH, M + dh) + z(16);
+    const boxes = [{ x: W - M - dw, y: M, w: dw, h: dh }, { x, y, w: tagW, h: tagH }, { x: ux, y: uy, w: urlW, h: urlH }, ...(crowd ? [{ x: W - M - cw, y: cy, w: cw, h: ch }] : [])];
+    // (now: this frame of such a film. n: how many have come; dt: the seconds since the last frame;
+    // signs: [{ p, x, y }], who is being named, each sign's spot a share of the frame; last: the last
+    // look; cheer: the seconds since the photo was taken; flash: how bright the camera's flash is, 0..1)
+    paint = (date, now) => {
+      if (crowd && now) { g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(now.n, now.dt, now.cheer), 0, H - footH, W, footH); }
       if (date) { // films: the date ticks along in the top corner
-        const dp = z(26), dw = width('0000-00', dp, 600) + z(14) * 2, dh = dp + z(14) * 2;
         panel(W - M - dw, M, dw, dh);
         text(date, W - M - z(14), M + z(14) + dp * 0.85, dp, INK, 600, 'right');
       }
-      const x = M, y = H - M - tagH;
+      if (crowd && now?.last) {
+        panel(lx, ly, lw, lh);
+        text('built by', W / 2, ly + P + z(18), z(20), SOFT, 400, 'center');
+        runs(sum, lx + (lw - runsW(sum)) / 2, ly + P + z(20) + z(54));
+        text(years, W / 2, ly + P + z(20) + z(64) + z(22), z(20), SOFT, 400, 'center');
+      } else if (crowd && now) {
+        panel(W - M - cw, cy, cw, ch);
+        runs(count(now.n), W - M - z(14) - runsW(count(now.n)), cy + z(14) + z(31));
+      }
       panel(x, y, tagW, tagH);
       text(name, x + P, y + P + np * 0.9, np, INK, 600);
       text(lead, x + P, y + P + np + z(24), z(18), SOFT);
       text(info.phrase, x + P + width(lead, z(18)), y + P + np + z(24), z(20), ACCENT, 600);
-      const ux = stack ? M : W - M - urlW, uy = stack ? y - z(12) - urlH : H - M - urlH;
       panel(ux, uy, urlW, urlH);
       text(url, ux + urlW - z(14), uy + urlH - z(14) - urlP * 0.15, urlP, INK, 600, 'right');
+      // the busiest of them are named as they come, on a sign over the building they began at
+      if (crowd && now?.signs.length && !now.last) {
+        drawSigns(g, now.signs.map(s => ({ p: s.p, x: s.x * W, y: s.y * H })), { W, H: H - footH, m: M / 2, fs: z(15), font: FONT, art,
+          reserved: boxes.map(b => ({ x: b.x - 8, y: b.y - 8, w: b.w + SHADOW + 16, h: b.h + SHADOW + 16 })) });
+      }
+      if (now?.flash) { g.globalAlpha = now.flash; g.fillStyle = PAPER; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
     };
   } else if (format === 'landscape') {
     const PW = 384, iw = PW - P * 2;
@@ -305,6 +327,93 @@ function layout(g, format, info, { W, H, full, scale }) {
   return { bands, paint };
 }
 
+// A year in review: the year, big, what kind of year it was and why, its twelve months as pixel bars
+// (the busiest in red) and what it came to. y: year.js's yearOf, with owner, repo, url, and whether the
+// year's new buildings are the ones lit in the picture (lit)
+function yearLayout(y, format, { W, H, width, fit, short, wrap, panel, text, g }) {
+  const n = v => v.toLocaleString('en'), word = (v, one, more) => v === 1 ? one : more;
+  const nums = [
+    [n(y.commits) + (y.part ? '+' : ''), word(y.commits, 'commit', 'commits')],
+    // (everyone's new in the first year; a city only bots work on has no people to count)
+    ...(y.people ? [[n(y.people), `${word(y.people, 'person', 'people')}${y.newcomers && !y.founded ? `, ${n(y.newcomers)} new` : ''}`]] : []),
+    [n(y.built), `went up${y.lit ? ', lit' : ''}`, y.lit],
+    [n(y.torn), 'came down'],
+  ];
+  // the file's own name, with its folder when the name alone says nothing (index.js, mod.rs, tests.py)
+  const parts = y.busiest?.path.split('/') ?? [], plain = /^(index|main|mod|lib|init|__init__|readme|page|route|setup|tests?|utils?|types)\./i.test(parts.at(-1) ?? '');
+  const file = parts.slice(plain ? -2 : -1).join('/'), busy = y.busiest && ` · ${n(y.busiest.commits)} ${word(y.busiest.commits, 'commit', 'commits')}`;
+  const months = (x, top, w, h, fs) => {
+    const max = Math.max(...y.months), bw = w / 12, gap = Math.max(4, Math.round(bw * 0.2));
+    y.months.forEach((v, i) => {
+      const bh = v ? Math.max(4, Math.round(v / max * h)) : 2, bx = Math.round(x + i * bw + gap / 2);
+      g.fillStyle = v === max ? ACCENT : v ? SOFT : BAR_OFF;
+      g.fillRect(bx, top + h - bh, Math.round(bw - gap), bh);
+      text('JFMAMJJASOND'[i], bx + Math.round(bw - gap) / 2, top + h + fs + 3, fs, v === max ? ACCENT : SOFT, v === max ? 600 : 400, 'center');
+    });
+  };
+  const busiest = (x, base, px, max) => {
+    if (!busy) return;
+    const lead = 'busiest: ', room = max - width(lead, px) - width(busy, px);
+    text(lead, x, base, px, SOFT);
+    const f = short(file, px, room);
+    text(f, x + width(lead, px), base, px, INK, 600);
+    text(busy, x + width(lead, px) + width(f, px, 600), base, px, SOFT);
+  };
+  const whole = y.owner ? `${y.owner}/${y.repo}` : y.repo;
+  if (format === 'landscape') {
+    const PW = 384, iw = PW - P * 2, x = M + P;
+    return { bands: { left: (M + PW + 12) / W, right: 12 / W, top: 16 / H, bottom: 16 / H }, paint() {
+      panel(M, M, PW, H - M * 2);
+      const rp = fit(whole, 26, iw); let v = M + P + 22;
+      text(short(whole, rp, iw), x, v, rp, INK, 600);
+      v += 92; text(String(y.year), x - 4, v, 110, ACCENT, 600);
+      v += 40; text(y.title, x, v, fit(y.title, 32, iw), INK, 600);
+      for (const l of wrap(y.reason, 17, iw, 2)) { v += 24; text(l, x, v, 17, SOFT); }
+      // bottom up: the address, the busiest file, the numbers two by two, the months
+      let b = H - M - P - 4;
+      const up = fit(y.url, 20, iw, 600, 11);
+      text(short(y.url, up, iw), x, b, up, INK, 600);
+      b -= 32; busiest(x, b, 16, iw);
+      b -= 28;
+      const rows = Math.ceil(nums.length / 2);
+      nums.forEach(([a, w, red], i) => {
+        const cx = x + (i % 2) * (iw / 2), cy = b - (rows - 1 - (i >> 1)) * 54;
+        text(a, cx, cy - 18, 30, red ? ACCENT : INK, 600); text(w, cx, cy, fit(w, 16, iw / 2 - 8, 400, 11), SOFT);
+      });
+      b -= rows * 54 + 18;
+      const mh = Math.min(110, b - 6 - v - 40); // (what's left between them, for the months)
+      months(x, b - 6 - mh, iw, mh, 13);
+    } };
+  }
+  // square and story: the year on top, what it came to below
+  const story = format === 'story', z = v => Math.round(v * (story ? 1.7 : 1.2)), iw = W - M * 2 - P * 2, x = M + P;
+  const rp = fit(whole, z(26), iw), yp = z(story ? 120 : 84), beside = !story;
+  const topH = P * 2 + rp + z(10) + yp * 0.8 + (beside ? z(8) : z(38) + z(28)) + z(6);
+  const botH = P * 2 + z(52) + z(20) + z(66) + z(30) + z(32);
+  return { bands: { top: (M + topH + 12) / H, bottom: (M + botH + 12) / H }, paint() {
+    panel(M, M, W - M * 2, topH);
+    let v = M + P + rp;
+    text(short(whole, rp, iw), x, v, rp, INK, 600);
+    v += z(10) + yp * 0.8; text(String(y.year), x - 4, v, yp, ACCENT, 600);
+    // (a square has no height to spare: what kind of year goes beside the year)
+    const tx = beside ? x + width(String(y.year), yp, 600) + z(18) : x, tw = iw - (tx - x);
+    if (beside) v -= z(28); else v += z(38);
+    text(y.title, tx, v, fit(y.title, z(32), tw), INK, 600);
+    v += z(26); text(short(y.reason, z(18), tw, 400), tx, v, z(18), SOFT);
+    const by = H - M - botH;
+    panel(M, by, W - M * 2, botH);
+    months(x, by + P, iw, z(52), z(13));
+    let r = by + P + z(52) + z(20) + z(66);
+    nums.forEach(([a, w, red], i) => {
+      const col = iw / nums.length, cx = x + col * i;
+      text(a, cx, r - z(22), fit(a, z(36), col - 12), red ? ACCENT : INK, 600); text(w, cx, r, fit(w, z(17), col - 12, 400, 11), SOFT);
+    });
+    r += z(30); busiest(x, r, z(16), iw);
+    const up = fit(y.url, z(22), iw, 600, 11);
+    r += z(30); text(short(y.url, up, iw), x, r, up, INK, 600);
+  } };
+}
+
 // info: { owner, repo, phrase, reasons[], stats: [[n, word]…], years: [a, b], activity(n) → 0..1 bars, url }
 // capture(artW, artH, bands) → ImageData of the grown city framed inside the bands (fractions of the frame)
 export async function drawCard(format, info, capture, { k = 2, full = false } = {}) {
@@ -316,7 +425,7 @@ export async function drawCard(format, info, capture, { k = 2, full = false } = 
   g.scale(k, k);
   const { bands, paint } = layout(g, format, info, { W, H, full });
   // the city fills the card (its sky and ground are the background), framed between the panels
-  blit(g, capture(Math.round(W * k / 2), Math.round(H * k / 2), bands), W, H);
+  blit(g, capture(Math.round(W * k / 2), Math.round(H * k / 2), bands, info.annual?.year), W, H);
   paint();
   return out;
 }
@@ -333,25 +442,30 @@ function blit(g, art, W, H) {
 
 // A film of the city growing, shot frame by frame off screen (so it's smooth however slow the machine):
 // kind 'gif' (12 fps, then a long look at the finished city) or 'mp4' (30 fps H.264 at 8 Mbps).
-// stage(artW, artH, bands) → { rewind(seconds), frame(u, dt) → { img, date }, end() }
-export async function filmCity(kind, format, info, stage, { progress = () => {}, cancelled = () => false } = {}) {
+// people: also who joined (info.crowd): everyone gathers on a lawn along the foot of the picture as
+// they come, the busiest are named, and the film ends on all of them, counted, as for a team photo.
+// stage(artW, artH, bands, { signs, hold }) → { rewind(seconds), frame(u, dt) → { img, date, crowd }, end() }
+export async function filmCity(kind, format, info, stage, { people = false, progress = () => {}, cancelled = () => false } = {}) {
   const f = FILM[format], gif = kind === 'gif';
   const k = gif ? f.gif / Math.max(f.W, f.H) : 1;
   const artW = Math.round(f.W * k / 2), artH = Math.round(f.H * k / 2), OW = artW * 2, OH = artH * 2;
-  await prepare(info);
+  people &&= !!info.crowd && !info.person;
+  await prepare(info, people);
   const out = document.createElement('canvas');
   out.width = OW; out.height = OH;
   const g = out.getContext('2d', { willReadFrequently: gif });
   g.scale(OW / f.W, OH / f.H);
-  const { bands, paint } = layout(g, format, info, { W: f.W, H: f.H, full: true, scale: f.scale });
-  const st = stage(artW, artH, bands);
-  const draw = ({ img, date }) => { blit(g, img, f.W, f.H); paint(date); };
+  const { bands, paint } = layout(g, format, info, { W: f.W, H: f.H, full: true, scale: f.scale, people });
   const fps = gif ? 12 : 30, grow = gif ? 6 : 8, hold = gif ? 0 : 2, total = Math.round(fps * (grow + hold));
+  // (a name sign every half second or so, each up for a second and a half)
+  const st = stage(artW, artH, bands, people ? { signs: Math.round(grow * 2), hold: 1.5 / grow } : {});
+  // (look: what else this frame shows of the people: see the layout's paint)
+  const draw = ({ img, date, crowd }, look) => { blit(g, img, f.W, f.H); paint(date, people ? { ...crowd, ...look } : null); };
   const tick = () => new Promise(r => setTimeout(r, 0));
   try {
     if (gif) {
       // one palette for the whole film, taken from the finished city (plus a slot for "unchanged")
-      draw(st.frame(1, 0));
+      draw(st.frame(1, 0), { last: true, cheer: 9 });
       // the encoders are only fetched for a film, not with every page
       const { GIFEncoder, quantize, applyPalette } = await import('gifenc');
       const palette = quantize(g.getImageData(0, 0, OW, OH).data, 255);
@@ -363,11 +477,13 @@ export async function filmCity(kind, format, info, stage, { progress = () => {},
       for (let i = 0; i < total; i++) {
         if (cancelled()) return null;
         const u = Math.min(1, i / (total - 1) / 0.92); // the last few frames show the finished city
-        draw(st.frame(u, 1 / fps));
+        const end = i === total - 1;
+        draw(st.frame(u, 1 / fps), { dt: 1 / fps, last: end, cheer: end ? 9 : -1 });
         const idx = applyPalette(g.getImageData(0, 0, OW, OH).data, palette);
         // pixels that didn't change since the last frame are left transparent: a much smaller file
         const frame = prev ? idx.map((v, p) => v === prev[p] ? 255 : v) : idx;
-        enc.writeFrame(frame, OW, OH, { palette, delay: i === total - 1 ? 3000 : Math.round(1000 / fps), transparent: !!prev, transparentIndex: 255, dispose: 1 });
+        // (with people, the finished city and everyone in front of it get a look before they're counted)
+        enc.writeFrame(frame, OW, OH, { palette, delay: end ? 3000 : people && i === total - 2 ? 1200 : Math.round(1000 / fps), transparent: !!prev, transparentIndex: 255, dispose: 1 });
         prev = idx;
         progress(i + 1, total);
         await tick();
@@ -391,7 +507,9 @@ export async function filmCity(kind, format, info, stage, { progress = () => {},
     for (let i = 0; i < total; i++) {
       if (cancelled() || failed) break;
       const u = Math.min(1, i / (fps * grow));
-      draw(st.frame(u, 1 / fps));
+      // (the hold: half a second's look at the finished city, then a camera's flash, and everyone counted)
+      const into = i / fps - grow - 0.5;
+      draw(st.frame(u, 1 / fps), { dt: 1 / fps, last: into >= 0, cheer: into, flash: into >= 0 ? Math.max(0, 0.9 - into * 4.5) : 0 });
       const vf = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
       encoder.encode(vf, { keyFrame: i % (fps * 2) === 0 });
       vf.close();
@@ -412,9 +530,10 @@ export async function filmCity(kind, format, info, stage, { progress = () => {},
 
 // the share dialog: pick a shape and a kind (picture, GIF, video), see it, download it, copy it,
 // or hand it to the phone's share sheet
-const KINDS = { png: 'image', gif: 'GIF', mp4: 'video', badge: 'README badge' };
+// (year: the picture of a year in review, see year.js; its button says which year)
+const KINDS = { png: 'image', year: 'year', gif: 'GIF', mp4: 'video', badge: 'README badge' };
 const BADGES = [['', 'shields style'], ['pixel', 'pixel'], ['card', 'info card']];
-export function openShareDialog({ info, capture, stage, link, filename, badge }) {
+export function openShareDialog({ info, capture, stage, link, filename, badge, year, kind = 'png' }) {
   document.getElementById('card-dialog')?.remove();
   const box = document.createElement('div');
   box.id = 'card-dialog';
@@ -428,6 +547,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge })
     <div class="card-actions">
       <label class="card-hd"><input type="checkbox" data-o="full"> full bleed</label>
       <label class="card-hd"><input type="checkbox" data-o="hd"> extra sharp (3×)</label>
+      <label class="card-hd card-film"><input type="checkbox" data-o="people" checked> who joined</label>
       <button data-a="download">download</button><button data-a="copy">copy image</button>
       <button data-a="share" hidden>share…</button><button data-a="link">copy link</button>
     </div></div>`;
@@ -435,12 +555,14 @@ export function openShareDialog({ info, capture, stage, link, filename, badge })
   const $ = s => box.querySelector(s), img = $('img'), video = $('video'), status = $('.card-view span');
   $('.card-head b').textContent = title; // (a name is data, never markup)
   if (!canFilmVideo()) $('[data-k=mp4]').hidden = true;
+  if (year) $('[data-k=year]').textContent = `${year.year} in review`; else { $('[data-k=year]').hidden = true; if (kind === 'year') kind = 'png'; }
   if (!badge) $('[data-k=badge]').hidden = true; // badges are served by gitropolis.dev, for public repos
   const badgeUrl = st => `${badge}/badge.svg${st ? `?style=${st}` : ''}`;
   const markdown = st => `[![gitropolis](${badgeUrl(st)})](${badge})`;
-  let format = innerWidth < innerHeight ? 'story' : 'landscape', kind = 'png', blob = null, url = null, job = 0;
-  const ext = () => kind;
-  const name = () => `${filename}-${format}${kind === 'png' && $('[data-o=full]').checked ? '-full' : ''}.${ext()}`;
+  let format = innerWidth < innerHeight ? 'story' : 'landscape', blob = null, url = null, job = 0;
+  const still = () => kind === 'png' || kind === 'year', ext = () => still() ? 'png' : kind;
+  const linkNow = () => kind === 'year' ? year.link : link;
+  const name = () => `${filename}${kind === 'year' ? `-${year.year}` : ''}-${format}${kind === 'png' && $('[data-o=full]').checked ? '-full' : ''}.${ext()}`;
   const close = () => { job++; box.remove(); removeEventListener('keydown', onKey, true); if (url) URL.revokeObjectURL(url); };
   const onKey = e => { if (e.key === 'Escape') close(); if (box.contains(e.target) || e.key === 'Escape') e.stopPropagation(); };
   addEventListener('keydown', onKey, true);
@@ -462,16 +584,18 @@ export function openShareDialog({ info, capture, stage, link, filename, badge })
     }
     box.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === format));
     box.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
-    box.querySelectorAll('.card-hd').forEach(l => { l.hidden = kind !== 'png'; });
-    $('[data-a=copy]').hidden = kind !== 'png';
-    status.hidden = false; status.textContent = kind === 'png' ? 'drawing…' : 'filming…';
+    // (a picture's options, and a film's: who joined, when the city has more than one person to show)
+    box.querySelectorAll('.card-hd').forEach(l => { l.hidden = l.classList.contains('card-film') ? still() || !info.crowd || !!info.person : !still() || kind === 'year' && !!l.querySelector('[data-o=full]'); });
+    $('[data-a=copy]').hidden = !still();
+    status.hidden = false; status.textContent = still() ? 'drawing…' : 'filming…';
     img.style.opacity = video.style.opacity = 0.35; blob = null;
     await new Promise(r => setTimeout(r, 40)); // let the status show first
     let b;
     try {
-      b = kind === 'png'
-        ? await drawCard(format, info, capture, { k: $('[data-o=hd]').checked ? 3 : 2, full: $('[data-o=full]').checked }).then(canvasPNG)
+      b = still()
+        ? await drawCard(format, kind === 'year' ? { annual: year } : info, capture, { k: $('[data-o=hd]').checked ? 3 : 2, full: kind === 'png' && $('[data-o=full]').checked }).then(canvasPNG)
         : await filmCity(kind === 'gif' ? 'gif' : 'mp4', format, info, stage, {
+          people: $('[data-o=people]').checked,
           cancelled: () => mine !== job,
           progress: (i, n) => { status.textContent = `filming… ${Math.round(i / n * 100)}%`; },
         });
@@ -487,7 +611,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge })
     img.hidden = isVideo; video.hidden = !isVideo; $('[data-a=download]').hidden = false;
     if (isVideo) { video.src = url; video.play().catch(() => {}); } else { video.removeAttribute('src'); img.src = url; }
     img.style.opacity = video.style.opacity = 1; status.hidden = true;
-    $('[data-a=download]').textContent = `download ${KINDS[kind] === 'image' ? 'PNG' : KINDS[kind]} · ${(b.size / 1e6).toFixed(1)} MB`;
+    $('[data-a=download]').textContent = `download ${still() ? 'PNG' : KINDS[kind]} · ${(b.size / 1e6).toFixed(1)} MB`;
     $('[data-a=share]').hidden = !navigator.canShare?.({ files: [new File([b], name(), { type: b.type })] });
   }
   box.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => { format = b.dataset.f; render(); }; });
@@ -503,7 +627,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge })
     catch { flash(e.target, "can't copy here"); }
   };
   $('[data-a=share]').onclick = async () => {
-    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: info.person ? `${info.person.name} ${info.person.verb} ${info.person.n} of the ${info.person.of} buildings in ${info.owner ? info.owner + '/' : ''}${info.repo}` : `${info.owner ? info.owner + '/' : ''}${info.repo} is built like ${info.phrase}`, url: link }); }
+    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: kind === 'year' ? `${year.year} in ${year.owner ? year.owner + '/' : ''}${year.repo}: ${year.title}, ${year.reason}` : info.person ? `${info.person.name} ${info.person.verb} ${info.person.n} of the ${info.person.of} buildings in ${info.owner ? info.owner + '/' : ''}${info.repo}` : `${info.owner ? info.owner + '/' : ''}${info.repo} is built like ${info.phrase}`, url: linkNow() }); }
     catch { /* cancelled */ }
   };
   box.querySelectorAll('[data-md]').forEach(b => {
@@ -513,8 +637,8 @@ export function openShareDialog({ info, capture, stage, link, filename, badge })
     };
   });
   $('[data-a=link]').onclick = async e => {
-    try { await navigator.clipboard.writeText(link); flash(e.target, 'link copied'); }
-    catch { prompt('Copy this link:', link); }
+    try { await navigator.clipboard.writeText(linkNow()); flash(e.target, 'link copied'); }
+    catch { prompt('Copy this link:', linkNow()); }
   };
   render();
 }

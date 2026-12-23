@@ -84,6 +84,7 @@
   body.studio #legend { display: none; }
   /* pixel style: pixel type everywhere */
   body.style-pixel, body.style-pixel #hud h1, body.style-pixel #date .d, body.style-pixel .label, body.style-pixel #tip { font-family: var(--ui-font); }
+  body.style-pixel { font-variant-ligatures: none; } /* (its fl and fi read as an A: "Aask", "Ailes") */
   body.style-pixel #hud h1 { font-size: 34px; }
   /* pixel style: a chunky panel with an ink border and a hard shadow, square buttons */
   body.style-pixel #bar { background: #f2efe9; border: 3px solid #14121c; border-radius: 0; box-shadow: 4px 4px 0 #14121c; backdrop-filter: none; padding: 8px 10px; gap: 10px; }
@@ -334,6 +335,8 @@
 <link rel="modulepreload" href="pixel.js">
 <link rel="modulepreload" href="waiting.js">
 <link rel="modulepreload" href="card.js">
+<link rel="modulepreload" href="people.js">
+<link rel="modulepreload" href="year.js">
 <link rel="modulepreload" href="png.js">
 </head>
 <body>

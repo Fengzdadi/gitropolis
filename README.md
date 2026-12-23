@@ -33,7 +33,7 @@ The first visit surveys the repo (a minute at most), and the city is kept for ev
 npx gitropolis /path/to/your/repo
 ```
 
-Your browser opens on the city. There's nothing to install or build and no dependencies; you only need Node 18+ and git. Nothing leaves your machine.
+Your browser opens on the city. There's nothing to install or build and no dependencies; you only need Node 18+ and git. Your code never leaves your machine. The page itself goes online for two things: its fonts, from Google, and people's faces, from GitHub (their avatars and, for a repo with a GitHub remote, whose account made a commit).
 
 ## Every repo gets its own city
 
@@ -179,7 +179,8 @@ Drag to pan and scroll to zoom. The biggest districts carry signposts with their
 The **share** button makes something to post, drawn in your browser:
 
 - **A card**: the finished city with its name, what it's built like and why, its history and its numbers. Landscape for X and LinkedIn, square, or a story; with the details, or full bleed with just a name tag. Every art pixel is a 2×2 block, so it stays sharp after a social network recompresses it.
-- **A GIF or a video** of the city growing: a GIF of about 800 pixels that fits in a chat, or an MP4 in 1080p, square or vertical.
+- **The year in review**: the city as it stood at the end of the year, the buildings that went up in it lit, and what kind of year it was (a boom year, a year of rebuilding, a quiet year…) and why, with its months, commits, people and busiest file. In January and February it looks back on the year before. Add `?year=2024` to a city's address for another year. (Every building is drawn at today's size, whatever the year.)
+- **A GIF or a video** of the city growing: a GIF of about 800 pixels that fits in a chat, or an MP4 in 1080p, square or vertical. With *who joined* ticked, the film is also the making of a team photo: everyone who has made a commit walks onto the lawn in front of the city as they arrive, a little figure each (with their GitHub avatar for a face, when it's known), to a place they keep: the founders at the front, each row behind them smaller, the year a row came down the side. The busiest are named on a sign over the building where they began. It ends on all of them, and how many they are.
 - **A README badge**, in three looks, with the Markdown to copy:
 
   [![gitropolis](https://gitropolis.dev/pallets/flask/badge.svg)](https://gitropolis.dev/pallets/flask) &nbsp; [![gitropolis](https://gitropolis.dev/pallets/flask/badge.svg?style=pixel)](https://gitropolis.dev/pallets/flask) &nbsp; [![gitropolis](https://gitropolis.dev/pallets/flask/badge.svg?style=card)](https://gitropolis.dev/pallets/flask)
@@ -196,7 +197,7 @@ A `gitropolis.dev/owner/repo` link shows its city's card when you paste it into 
 npx gitropolis . --gif city.gif --static --duration 10
 ```
 
-This films the city growing along its git history and writes a GIF that fits GitHub's 10 MB limit. Pixel art compresses well, and every GIF pixel is a whole art pixel, so nothing is blurred. Drop `--static` and the camera dives into the busiest junction instead. Use `--video city.mp4` for an MP4, `--still city.png` for a single frame, or `--card card.png` for a share card with the repo's name and what city it's built like.
+This films the city growing along its git history and writes a GIF that fits GitHub's 10 MB limit. Pixel art compresses well, and every GIF pixel is a whole art pixel, so nothing is blurred. Drop `--static` and the camera dives into the busiest junction instead. Add `--people` to have everyone who made a commit gather in front of the city as they join (the camera then stays on the whole city, the history keeps their pace, so they come steadily and not in the calendar's rushes, and the film ends as a team photo is taken; `--faces` asks GitHub whose account made each commit, so more of them have their own face). Use `--video city.mp4` for an MP4, `--still city.png` for a single frame, or `--card card.png` for a share card with the repo's name and what city it's built like. With `--year`, that card is the year in review: `npx gitropolis . --year 2026 --card year.png`.
 
 Filming runs in headless Chrome, so it looks the same on every machine. It needs [ffmpeg](https://ffmpeg.org) and Chrome, Chromium, Edge or Brave.
 
@@ -211,7 +212,10 @@ Filming runs in headless Chrome, so it looks the same on every machine. It needs
 | `--gif <file>` · `--video <file>` | | film the city's history |
 | `--still <file>` | | one frame (`--shot hero\|aerial\|street\|plan`, `--no-hud`) |
 | `--card <file>` | | a share card PNG (`--shape landscape\|square\|story`, `--full` for full bleed) |
+| `--year [2026]` | this year | the year in review: with `--card`, its card (in any `--shape`); without, your browser opens on it |
 | `--static` | | hold the establishing shot while filming |
+| `--people` | | films: everyone who made a commit gathers in front of the city as they join (pixel style). Avatars come from GitHub, for the logins the scan can tell |
+| `--faces` | | with `--people`: ask GitHub whose account made each commit, so more of the crowd have their own face. Sends the repo's name and commit ids to GitHub; needs `GITHUB_TOKEN`, or `gh` signed in |
 | `--duration <s>` · `--fps <n>` · `--size <WxH>` | `20` · `30` · `1920x1080` | |
 | `--max-mb <n>` | `9.5` | size cap for GIF and MP4 |
 | `--headed` | | film in a visible browser tab |

@@ -95,5 +95,76 @@
     "sample.py": {"lang":"py","loc":82,"a":{"c":0,"f":0,"lf":0,"x":0,"r":"source"},"churn":14,"born":1672189099,"last":1687212309,"g":"ml","imp":["model.py"],"by":"Andrej Karpathy"},
     "train.py": {"lang":"py","loc":309,"a":{"c":0,"f":3,"lf":16,"x":3,"r":"source"},"churn":57,"born":1672189099,"last":1733729708,"g":"ml","imp":["model.py"],"by":"Andrej Karpathy"}
   },
-  "gone": {}
+  "gone": {},
+  "people": {
+    "Andrej Karpathy": [1672189099,114,"README.md"],
+    "Andrej": [1672290686,47,"LICENSE"],
+    "ankandrew": [1672344439,1,"model.py"],
+    "Laiho": [1672674561,2,"data/openwebtext/prepare.py"],
+    "Jonathan Rahn": [1672824493,1,"README.md"],
+    "Nat Friedman": [1672879170,1,"sample.py"],
+    "Luca Antiga": [1673188928,2,"README.md"],
+    "MicroPanda123": [1673814555,1,"README.md"],
+    "リョウゼ": [1673903132,1,"data/shakespeare_char/prepare.py"],
+    "Peter Whidden": [1674094635,1,null],
+    "Clive Chan": [1674195044,1,"train.py"],
+    "DG": [1674239985,3,"data/openwebtext/prepare.py"],
+    "venusatuluri": [1674281656,1,"data/shakespeare_char/prepare.py"],
+    "johnwildauer": [1674600811,1,"train.py"],
+    "Yassine Yousfi": [1675228369,2,"train.py"],
+    "Akash Mahajan": [1675460196,2,null],
+    "Ramtin Gharleghi": [1675483656,1,"train.py"],
+    "Nan Yang": [1675538186,1,"train.py"],
+    "Abraham Sangha": [1675792940,1,"README.md"],
+    "kovkev": [1676164404,1,"model.py"],
+    "Otavio Good": [1676313764,2,"train.py"],
+    "Lutz Roeder": [1676325440,1,null],
+    "Driss Guessous": [1678044569,1,"model.py"],
+    "Christian Orr": [1678263379,1,"data/shakespeare_char/prepare.py"],
+    "Kirill": [1679658662,1,"model.py"],
+    "Snehal Raj": [1679773006,1,"README.md"],
+    "ymurenko": [1680730135,1,"train.py"],
+    "Guilherme": [1681548578,1,"README.md"],
+    "Guilherme Nobre": [1681548658,1,null],
+    "Alexander Pivovarov": [1684284815,4,"model.py"],
+    "Lewis": [1685592248,1,"README.md"],
+    "Oleksandr Kuvshynov": [1686960017,2,"data/openwebtext/prepare.py"],
+    "o": [1687212309,1,"bench.py"],
+    "vinjn": [1705092800,1,"data/openwebtext/prepare.py"],
+    "Kevin Slagle": [1706211661,1,"train.py"],
+    "Adam Isakov": [1706220610,2,"data/shakespeare/prepare.py"],
+    "Gautam Kumar": [1711263062,1,"README.md"],
+    "Jelle Hak": [1716878315,1,"README.md"],
+    "Devin AI": [1733729708,1,"train.py"]
+  },
+  "years": {
+    "2022": {
+      "n": 19,
+      "m": [0,0,0,0,0,0,0,0,0,0,0,19],
+      "o": 0,
+      "top": ["train.py",6],
+      "people": 3
+    },
+    "2023": {
+      "n": 136,
+      "m": [80,36,5,4,6,5,0,0,0,0,0,0],
+      "o": 6,
+      "top": ["train.py",49],
+      "people": 32
+    },
+    "2024": {
+      "n": 7,
+      "m": [4,0,1,0,1,0,0,0,0,0,0,1],
+      "o": 4,
+      "top": ["train.py",2],
+      "people": 7
+    },
+    "2025": {
+      "n": 1,
+      "m": [0,0,0,0,0,0,0,0,0,0,1,0],
+      "o": 1,
+      "top": ["README.md",1],
+      "people": 1
+    }
+  }
 }

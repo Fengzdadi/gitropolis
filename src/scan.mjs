@@ -342,6 +342,80 @@ function most(h) {
 }
 // "<id>+<login>@users.noreply.github.com", or "<login>@…" from before GitHub put ids in them
 const NOREPLY = /^(?:\d+\+)?([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)@users\.noreply\.github\.com$/i;
+// "Merge pull request #12 from login/branch": what GitHub writes on the merge commit of a pull request
+const PULL = /^Merge pull request #\d+ from ([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\//;
+// Whose GitHub login is probably whose, for those whose email doesn't say: from the pull requests merged
+// with a merge commit. GitHub names the account each came from, and the commits it brought are the
+// merge's second parent and the first parents before it, back to where the branch left the others (a
+// commit more than one commit follows). The login is theirs whose commits those all are, when most of
+// the branches that say anything of them say so. Left out: the repository's own owner (a branch of the
+// repository itself is anyone's), and a login several names share unless one of the names is the login
+// (an organisation's fork, or the repository under an owner it has since left).
+// Likely, never known: a branch can carry nothing but someone else's work. Good for a face in a crowd,
+// not for a link to a profile.
+// graph: commit -> { up: its first parent, a: its author, merge }; heirs: commit -> how many follow it;
+// pulls: [the merge's second parent, the login]
+function pulledFrom(graph, heirs, pulls, owner) {
+  const votes = new Map(), spelt = new Map(); // author -> login -> branches; login -> as written
+  for (const [tip, login] of pulls) {
+    const key = login.toLowerCase();
+    if (key === owner) continue;
+    const who = new Set();
+    for (let h = tip, k = 0, c; (c = graph.get(h)) && k < 200 && (!k || heirs.get(h) < 2); h = c.up, k++) if (!c.merge) who.add(c.a);
+    const [a] = who;
+    if (who.size !== 1 || !a) continue;
+    if (!spelt.has(key)) spelt.set(key, login);
+    const v = votes.get(a) ?? new Map();
+    votes.set(a, v.set(key, (v.get(key) || 0) + 1));
+  }
+  const likely = new Map(), sharing = new Map();
+  for (const [a, v] of votes) {
+    let all = 0, top, n = 0;
+    for (const [key, k] of v) { all += k; if (k > n) { top = key; n = k; } }
+    if (n * 2 <= all) continue;
+    likely.set(a, spelt.get(top));
+    sharing.set(top, [...(sharing.get(top) ?? []), a]);
+  }
+  const plain = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const [key, names] of sharing) if (names.length > 1 && !names.some(a => plain(a) === plain(key))) for (const a of names) likely.delete(a);
+  return likely;
+}
+// Whose GitHub account made a commit, as GitHub has it: it knows which account an email belongs to, and
+// the scan can't. Only when asked for (`ask`, the CLI's --faces): the one thing a scan sends anywhere,
+// and what it sends is the repository's name and commit ids, never an email. Asked about everyone whose
+// email didn't say, by a commit under each of their latest three emails (an old address may be no
+// account's now); the newest that GitHub knows is theirs. No more than `most` people are asked about, the
+// ones a film would show an avatar for (loadFaces in web/people.js): the first to come, then the busiest.
+async function askedOf(ask, github, face, mails, most = 600) {
+  const want = [], came = [...face].sort((x, y) => x[1].t[0] - y[1].t[0]);
+  const who = new Set([...came.slice(0, most), ...[...came].sort((x, y) => y[1].n - x[1].n)].filter(([, fc]) => !fc.u).map(([a]) => a));
+  for (const a of [...who].slice(0, most)) for (const h of [...(mails.get(a)?.values() ?? [])].slice(-3).reverse()) want.push([a, h]);
+  const said = await ask(github, want.map(([, h]) => h)), known = new Map();
+  for (const [a, h] of want) if (!known.has(a) && said.get(h)) known.set(a, said.get(h));
+  return known;
+}
+// an `ask` for scanRepo: GitHub's API, a hundred commits to a request, as whoever the token is. When a
+// request fails (or takes longer than `wait` ms) no more are made, and the error has what GitHub had
+// said by then, as `said`.
+export const githubLogins = (token, wait = 15000) => async (repo, hashes) => {
+  const [o, n] = repo.split('/'), said = new Map();
+  hashes = hashes.filter(h => /^[0-9a-f]{40,64}$/.test(h));
+  try {
+    for (let i = 0; i < hashes.length; i += 100) {
+      const part = hashes.slice(i, i + 100);
+      const query = `query($o:String!,$n:String!){repository(owner:$o,name:$n){${part.map((h, k) => `c${k}:object(oid:"${h}"){...on Commit{author{user{login}}}}`).join('')}}}`;
+      const res = await fetch('https://api.github.com/graphql', { method: 'POST', body: JSON.stringify({ query, variables: { o, n } }), signal: AbortSignal.timeout(wait),
+        headers: { Authorization: `bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'gitropolis' } });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      const got = (await res.json()).data?.repository;
+      if (!got) throw new Error(`GitHub doesn't show ${repo} to this token`);
+      part.forEach((h, k) => { const u = got[`c${k}`]?.author?.user?.login; if (u) said.set(h, u); });
+    }
+  } catch (err) {
+    throw Object.assign(err.name === 'TimeoutError' ? new Error('GitHub took too long to answer') : err, { said });
+  }
+  return said;
+};
 // "owner/name" when the repo came from GitHub (its origin remote, over https or ssh)
 function githubRepo(root) {
   try {
@@ -351,7 +425,8 @@ function githubRepo(root) {
 }
 
 // name: the repository's name, when the folder it's cloned into has another (the hosted scanner's)
-export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
+// ask: who to ask for the GitHub logins the scan can't tell (githubLogins; without it nothing is asked)
+export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
   repo = path.resolve(repo);
   const t0 = Date.now();
   const root = git(repo, ['rev-parse', '--show-toplevel']).trim();
@@ -370,6 +445,9 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
   const dead = new Map(); // path -> the record of the file deleted there (until a file is added there again)
   let boundary; // the oldest commit read
   const face = new Map(); // author -> { c: their latest commit, u: their GitHub login (when their email gives it), n: their commits, t: [first, last] }
+  const graph = new Map(), heirs = new Map(), pulls = []; // (what pulledFrom reads)
+  const annual = new Map(); // year -> { n: its commits, m: them by month, who: everyone who made one, on: file record -> its commits }
+  const mails = new Map(); // author -> email -> their latest commit under it (what askedOf reads)
   const history = new Promise((resolve, reject) => {
     // quotePath=false: non-ASCII names (中文.md, café.js) come back as raw UTF-8, matching ls-files
     // renameLimit: pinned to git's own default, so pairMoves knows when git gave up (and an older git,
@@ -379,24 +457,38 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
     // which any git does without reading it; the rest is left to pairMoves. (GIT_NO_LAZY_FETCH only makes
     // sure: with it and plain -M, git stops at the first blob that isn't here.)
     const proc = spawn('git', ['-C', root, '-c', 'core.quotePath=false', '-c', `diff.renameLimit=${RENAME_LIMIT}`, 'log', `--max-count=${maxCommits}`, '--raw', '--no-abbrev',
-      '--format=@@%ct%x1f%H%x1f%aE%x1f%aN', partial ? '-M100%' : '-M', '--reverse'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
+      '--format=@@%ct%x1f%H%x1f%aE%x1f%aN%x1f%P%x1f%s', partial ? '-M100%' : '-M', '--reverse'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
     const rl = readline.createInterface({ input: proc.stdout });
-    let cur = null, added = [], deleted = [];
+    let cur = null, yr, added = [], deleted = [];
     rl.on('line', line => {
       if (line.startsWith('@@')) {
-        // "@@<time>␟<hash>␟<email>␟<author>" (%aN, %aE: as .mailmap gives them, so one person's two emails
-        // are one builder). The email is only read for a GitHub login; it never leaves the scan.
-        const [t, hash, email, a] = line.slice(2).split('\x1f');
+        // "@@<time>␟<hash>␟<email>␟<author>␟<parents>␟<subject>" (%aN, %aE: as .mailmap gives them, so one
+        // person's two emails are one builder). The email is only read for a GitHub login; it never leaves
+        // the scan. Nor does the subject, read for the login a pull request came from.
+        const [t, hash, email, a, parents, subject] = line.slice(2).split('\x1f');
+        const [up, side, more] = parents ? parents.split(' ') : [];
         if (cur) pairMoves(added, deleted);
         else boundary = hash;
         cur = { t: parseInt(t), a: a || undefined, f: [] }; // (a commit can have no name on it)
+        // (years are UTC's, so a repo's are the same wherever it's scanned. A merge is somebody at work,
+        // but not a change of its own: it isn't counted as one, as stats.commits doesn't)
+        const day = new Date(cur.t * 1000), y = day.getUTCFullYear();
+        if (!annual.has(y)) annual.set(y, { n: 0, m: new Array(12).fill(0), who: new Set(), on: new Map() });
+        yr = annual.get(y);
+        if (!side) { yr.n++; yr.m[day.getUTCMonth()]++; }
+        if (cur.a) yr.who.add(cur.a);
         if (cur.a) {
           const fc = face.get(cur.a) ?? { n: 0, t: [cur.t, cur.t] };
           fc.c = hash.slice(0, 12);
           fc.u = NOREPLY.exec(email)?.[1] ?? fc.u;
           fc.n++; fc.t[1] = cur.t;
           face.set(cur.a, fc);
+          if (ask) { const m = mails.get(cur.a) ?? new Map(); m.delete(email); mails.set(cur.a, m.set(email, hash)); }
         }
+        graph.set(hash, { up, a: cur.a, merge: !!side });
+        if (up) heirs.set(up, (heirs.get(up) || 0) + 1);
+        const from = side && !more && PULL.exec(subject)?.[1];
+        if (from) pulls.push([side, from]);
         commits.push(cur);
         added = []; deleted = [];
         return;
@@ -428,6 +520,7 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
       h.churn++;
       if (cur.a) h.who.set(cur.a, (h.who.get(cur.a) || 0) + 1);
       cur.f.push(h);
+      if (st[0] !== 'D') yr.on.set(h, (yr.on.get(h) || 0) + 1);
     });
     proc.on('error', reject);
     proc.on('close', () => { if (cur) pairMoves(added, deleted); resolve(); });
@@ -532,6 +625,10 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
   }
   for (const c of commits) c.f = [...new Set(c.f.map(h => recIdx.get(h)).filter(i => i !== undefined))];
   const touched = commits.filter(c => c.f.length);
+  // where each person began: the first of the files here they touched (one they added, when they added
+  // any in that commit)
+  const began = new Map();
+  for (const c of touched) if (c.a && !began.has(c.a)) began.set(c.a, c.f.find(i => files[i].by === c.a) ?? c.f[0]);
   const start = touched.length ? touched[0].t : 0;
   const end = touched.length ? touched[touched.length - 1].t : 0;
   for (const f of files) { if (!f.born) { f.born = births.get(f.p) ?? start; f.last = start; } }
@@ -548,7 +645,7 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
   const here = new Set(listed);
   const lost = [...dead].filter(([p, h]) => !here.has(p) && /^100/.test(h.mode) && langOf(p)) // not a submodule or a symlink
     .map(([p, h]) => ({ p, h, lang: langOf(p) }));
-  const gone = [];
+  const gone = [], went = new Map(); // (went: a deleted file's history record -> the file)
   try {
     if (lost.length && canReadBlobs(root)) {
       const sizes = blobSizes(root, [...new Set(lost.map(l => l.h.blob))]);
@@ -566,9 +663,10 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
         if (engine && ENGINE_LANG[engine.name].includes(f.lang) && !SAMPLE_DIR.test(p)) f.g = engine.name;
         // last: its last change before it went; churn: its changes, not counting the deletion
         gone.push({ p, lang: f.lang, loc: f.loc, a: f.a, born: h.born, last: h.edited, died: h.died, churn: h.churn - 1, ...(f.g && { g: f.g }), by: h.by, most: most(h) });
+        went.set(h, gone.at(-1));
       }
     }
-  } catch { gone.length = 0; } // the deleted files are extra: without them the city is still whole
+  } catch { gone.length = 0; went.clear(); } // the deleted files are extra: without them the city is still whole
   gone.sort((x, y) => x.died - y.died || (x.p < y.p ? -1 : 1));
   // who built the city, those who built the most first; each building names its builder by place in the
   // list (b), and one added before the commits read has none, and whoever made the most of its commits
@@ -585,6 +683,9 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
   for (const g of gone) { const w = whose(g); delete g.by; delete g.most; Object.assign(g, w); }
   const edges = files.reduce((n, f) => n + f.imp.size, 0);
   const github = githubRepo(root);
+  const likely = pulledFrom(graph, heirs, pulls, github?.split('/')[0].toLowerCase());
+  for (const [a, u] of ask && github ? await askedOf(ask, github, face, mails) : []) likely.set(a, u); // (what GitHub says, over a guess)
+  const came = [...face].sort((x, y) => x[1].t[0] - y[1].t[0]), place = new Map(came.map(([a], i) => [a, i]));
   const city = {
     name,
     scannedAt: Math.floor(Date.now() / 1000),
@@ -596,6 +697,25 @@ export async function scanRepo(repo, { maxCommits = 20000, name } = {}) {
     // where each author's face is: a commit of theirs (GitHub knows whose account made it) and their
     // login, when their email is GitHub's no-reply address for it; and how many commits they made, when
     faces: authors.map(a => face.get(a)),
+    // everyone who made a commit, builder or not, in the order they came: when their first commit was,
+    // how many they made, the file they began at (-1: none that's here), and who they are: their place
+    // in authors or, when no building names them, their name. Then their GitHub login, when faces
+    // doesn't have it: the one their email gives or, failing that, the one GitHub gave when asked
+    // (askedOf) or a likely one (pulledFrom)
+    people: came.map(([a, fc]) => {
+      const own = builder.has(a), u = own ? !fc.u && likely.get(a) : fc.u ?? likely.get(a);
+      return [fc.t[0], fc.n, began.get(a) ?? -1, own ? builder.get(a) : a, ...(u ? [u] : [])];
+    }),
+    // each year with a commit in it: how many commits (merges aside), by month, and who made one, by
+    // place in people (w); how many of the buildings that stood when it began were worked on (o), and
+    // the file with the most commits (top: a source file when there is one, or it's always the lockfile
+    // or the changelog), those since deleted too. part: the commits read begin somewhere in it, so it had more
+    years: Object.fromEntries([...annual].sort((x, y) => x[0] - y[0]).map(([y, { n, m, who, on }], i) => {
+      const from = Date.UTC(y, 0, 1) / 1000, built = [...on].flatMap(([h, k]) => { const f = files[recIdx.get(h)] ?? went.get(h); return f ? [[f, k]] : []; });
+      const [top] = built.sort(([f, k], [g, l]) => NONCODE.has(f.lang) - NONCODE.has(g.lang) || l - k || (f.p < g.p ? -1 : 1));
+      return [y, { n, m, w: [...who].map(a => place.get(a)).sort((p, q) => p - q), o: built.filter(([f]) => f.born < from).length,
+        ...(top && { top: [top[0].p, top[1]] }), ...(truncated && !i && { part: true }) }];
+    })),
     ...(github && { github }),
     // files deleted along the way (none of them is in commits: those name the files above)
     gone,

@@ -2,7 +2,8 @@
 //
 // Link previews: /owner/repo pages carry og/twitter tags pointing at /api/card/owner/repo.png, a share
 // card drawn by the page itself in a headless browser (?card=og) and kept in R2 per commit. A link to
-// one person's part (?by=Name) previews their card: /api/card/owner/repo.png?by=Name.
+// one person's part (?by=Name) previews their card: /api/card/owner/repo.png?by=Name. One to a year in
+// review (?year=2026) previews that year's, the same way.
 //
 // Static pages are the CLI's own web/ folder. The one dynamic route, /api/city/owner/repo, finds the
 // default branch's head commit on GitHub, serves the city for that commit from R2 if it has been
@@ -18,6 +19,7 @@ export class Scanner extends Container {
 }
 
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
+const YEAR = /^\d{4}$/;
 const POOL = 3;               // scanners; one repo always goes to the same one, so it's scanned once
 const MAX_KB = 600_000;       // GitHub's repo size (pack size, KB): bigger repos are turned away
 // the container gives up on its own (a slow clone or scan, too many waiting); this is for one that never answers
@@ -111,17 +113,21 @@ const personKey = async (info, who) => {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${who.by}\n${who.most}`)));
   return `cards/v${SCANNER}.${CARD}/${info.full.toLowerCase()}/${info.sha}/by${PERSON}/${[...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('')}.png`;
 };
+// a year in review's card: under the commit, like a person's, so it goes when the commit's objects do
+const ANNUAL = 1; // bump when only this card changes
+const yearKey = (info, year) => `cards/v${SCANNER}.${CARD}/${info.full.toLowerCase()}/${info.sha}/year${ANNUAL}/${year}.png`;
 const cityKey = info => `cities/v${SCANNER}/${info.full.toLowerCase()}/${info.sha}.json`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Draw a repo's share card: the page itself, in a headless browser, in its ?card=og mode. Kept in R2.
-// (who: one person's card instead, with their face looked up here, where GitHub can be asked with a token)
+// (who: one person's card instead, with their face looked up here, where GitHub can be asked with a token;
+// or a year's, { key, year })
 async function renderCard(info, origin, env, who = null) {
   let browser;
   try {
     browser = await puppeteer.launch(env.BROWSER);
     const page = await browser.newPage();
-    const q = new URLSearchParams({ card: 'og', ...(who && { by: who.by, ...(who.most && { most: '1' }), ...(who.face && { face: who.face }) }) });
+    const q = new URLSearchParams({ card: 'og', ...(who?.year && { year: who.year }), ...(who?.by && { by: who.by, ...(who.most && { most: '1' }), ...(who.face && { face: who.face }) }) });
     await page.goto(new URL(`/${info.full}?${q}`, origin).toString(), { waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page.waitForFunction('window.__card', { timeout: 60_000 });
     const url = await page.evaluate(() => window.__card);
@@ -162,8 +168,9 @@ async function card(owner, repo, req, env, ctx) {
   try { info = await lookup(owner, repo, env, ctx); } catch { return fallback(); }
   if (info.missing || info.private) return fallback();
   const headers = { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' };
-  const by = new URL(req.url).searchParams.get('by');
-  if (by) return personCard(info, by, new URL(req.url).searchParams.has('most'), req, env, ctx);
+  const { searchParams } = new URL(req.url), by = searchParams.get('by');
+  if (!by && searchParams.has('year')) return yearCard(info, searchParams.get('year'), req, env, ctx);
+  if (by) return personCard(info, by, searchParams.has('most'), req, env, ctx);
   const hit = await env.CITIES.get(cardKey(info));
   if (hit) return new Response(hit.body, { headers });
   if (!env.BROWSER || !(await env.CITIES.head(cityKey(info)))) return fallback();
@@ -205,6 +212,23 @@ async function personCard(info, by, most, req, env, ctx) {
   }
   return png && png !== BUSY ? new Response(png, { headers }) : repoCard();
 }
+// A year in review's card, drawn when first asked for: only for a year the city has commits in.
+async function yearCard(info, year, req, env, ctx) {
+  const repoCard = () => Response.redirect(new URL(`/api/card/${info.full}.png`, req.url).toString(), 302);
+  const headers = { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' };
+  if (!YEAR.test(year)) return repoCard();
+  const what = { year, key: yearKey(info, year) };
+  const hit = await env.CITIES.get(what.key);
+  if (hit) return new Response(hit.body, { headers });
+  if (!env.BROWSER || !(await summary(env, info))?.years?.includes(+year)) return repoCard();
+  let png = await drawOnce(info, req.url, env, what);
+  for (let i = 0; png === BUSY && i < 12; i++) {
+    await sleep(2000);
+    const done = await env.CITIES.get(what.key);
+    if (done) png = await done.arrayBuffer();
+  }
+  return png && png !== BUSY ? new Response(png, { headers }) : repoCard();
+}
 // "login/id" for a person's GitHub account, from the account that made a commit of theirs: the page
 // draws their avatar from it (it can't ask GitHub itself in the headless browser: no token there)
 async function faceOf(info, commit, env) {
@@ -224,7 +248,8 @@ const latestKey = full => `meta/v${SCANNER}/${full.toLowerCase()}/latest.json`;
 const putJSON = (env, key, value) => env.CITIES.put(key, JSON.stringify(value), { httpMetadata: { contentType: 'application/json' } });
 async function saveSummary(env, info, body) {
   const city = JSON.parse(body);
-  const summary = { kind: city.identity?.city || 'smalltown', buildings: city.files?.length || 0 };
+  const summary = { kind: city.identity?.city || 'smalltown', buildings: city.files?.length || 0,
+    years: Object.keys(city.years || {}).filter(y => city.years[y].n > 0).map(Number) }; // (which years have a card)
   await Promise.all([putJSON(env, summaryKey(info), summary), savePeople(env, info, city)]);
   return summary;
 }
@@ -317,13 +342,22 @@ async function page(owner, repo, req, env, ctx) {
       if (info.missing || info.private || !(await people(env, info))?.authors.includes(by)) by = null;
     } catch { by = null; }
   }
+  // ?year=2026: a link to a year in review, the same way: only for a year with commits in it
+  let year = !by && YEAR.test(asked.get('year') ?? '') ? asked.get('year') : null;
+  if (year) {
+    try {
+      const info = await lookup(owner, repo, env, ctx);
+      if (info.missing || info.private || !(await summary(env, info))?.years?.includes(+year)) year = null;
+    } catch { year = null; }
+  }
   const most = by && asked.has('most');
-  const q = by ? `?${new URLSearchParams({ by, ...(most && { most: '' }) })}`.replace(/=$/, '') : '';
+  const q = by ? `?${new URLSearchParams({ by, ...(most && { most: '' }) })}`.replace(/=$/, '') : year ? `?year=${year}` : '';
   const name = `${owner}/${repo}`, url = new URL(`/${name}${q}`, req.url).toString();
   const image = new URL(`/api/card/${name}.png${q}`, req.url).toString();
   const desc = by ? `${by}'s buildings in github.com/${name}, a pixel-art city built from its code and git history.`
+    : year ? `What ${year} did to github.com/${name}, a pixel-art city built from its code and git history.`
     : `github.com/${name} as a pixel-art city, built from its code and git history.`;
-  const title = by ? `${by} in ${name} · gitropolis` : `${name} · gitropolis`;
+  const title = by ? `${by} in ${name} · gitropolis` : year ? `${year} in ${name} · gitropolis` : `${name} · gitropolis`;
   const tags = [
     ['property', 'og:type', 'website'], ['property', 'og:site_name', 'gitropolis'], ['property', 'og:url', url],
     ['property', 'og:title', title], ['property', 'og:description', desc],

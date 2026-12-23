@@ -295,7 +295,7 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   let live = files.length;
   while (live > 0 && gone(live - 1)) live--;
   const own = { tMeta: { value: metaTex }, uLive: { value: live }, uEnd: { value: files.some((f, i) => i < live && gone(i)) ? 9 : 1 } };
-  const vars = 'attribute float aId; uniform float uTimeline, uLive, uEnd; uniform highp sampler2D tMeta;';
+  const vars = 'attribute float aId; uniform float uTimeline, uUntil, uLive, uEnd; uniform highp sampler2D tMeta;';
   // (texelFetch reads the texel itself: no filtering or coordinate rounding between an id and its building)
   const grow = `
     ivec2 cell = ivec2(int(aId) % ${SW}, int(aId) / ${SW});
@@ -303,7 +303,9 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
     if (uTimeline < uEnd) {
       vec3 meta = texelFetch(tMeta, cell, 0).xyz; // base height, birth, death
       float b0 = meta.y * 0.97, d0 = meta.z * 0.97;
-      grow = smoothstep(b0, b0 + 0.03, uTimeline) * (1.0 - smoothstep(d0, d0 + 0.02, uTimeline));
+      // (uUntil: a picture of the city as it stood on a day. What was put up after it isn't there, and
+      // what came down after it is whole)
+      grow = smoothstep(b0, b0 + 0.03, uTimeline) * step(meta.y, uUntil) * (meta.z > uUntil ? 1.0 : 1.0 - smoothstep(d0, d0 + 0.02, uTimeline));
       transformed.y = meta.x + (transformed.y - meta.x) * grow;
     }
     transformed *= step(0.001, grow);`;
@@ -313,7 +315,7 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   stateTex.needsUpdate = true;
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uFocus: shared.uFocus, uLit: shared.uLit, tState: { value: stateTex } }, own);
+    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uUntil: shared.uUntil, uFocus: shared.uFocus, uLit: shared.uLit, tState: { value: stateTex } }, own);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${vars} uniform sampler2D tState; varying vec3 vState;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grow}\nvState = texelFetch(tState, cell, 0).rgb;`);
@@ -335,7 +337,7 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   addFacadeDetail(mat, { unit, shared });
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline }, own);
+    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uUntil: shared.uUntil }, own);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${vars}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grow}`);
