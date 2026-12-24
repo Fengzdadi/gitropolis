@@ -60,11 +60,12 @@ export const RUBBLE_VERTEX = /* glsl */`
 // the same rubble for a lit material (the studio styles)
 export function riseWithTimeline(material, shared) {
   material.onBeforeCompile = sh => {
-    sh.uniforms.uTimeline = shared.uTimeline;
+    sh.uniforms.uTimeline = shared.uTimeline; sh.uniforms.uUntil = shared.uUntil;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aDied; uniform float uTimeline;')
+      .replace('#include <common>', '#include <common>\nattribute float aDied; uniform float uTimeline, uUntil;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${RUBBLE_VERTEX}
+        up *= step(aDied, uUntil); // (not in a picture of a day before it came down)
         transformed.y *= up; transformed *= step(0.001, up);`);
   };
   return material;

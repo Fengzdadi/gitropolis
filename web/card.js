@@ -4,6 +4,7 @@
 // The city is rendered off screen at art resolution and every art pixel becomes a 2×2 block, so the
 // pixels survive a social network's JPEG recompression and stay crisp on phone screens.
 import { canvasPNG } from './png.js';
+import { fileName, inShort, wordsOf } from './year.js';
 import { loadFace, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 
 const INK = '#14121c', SOFT = '#4a4458', PAPER = '#f2efe9', ACCENT = '#c0413b', BAR_OFF = '#cdc8d2';
@@ -26,11 +27,11 @@ export const FILM = {
 };
 export const canFilmVideo = () => typeof VideoEncoder === 'function' && typeof VideoFrame === 'function';
 // the web fonts' stylesheet loads without blocking the page (index.html marks it done): wait for it,
-// then for the pixel font itself, but never more than a few seconds (offline, there's no font to wait for)
+// then for the pixel font itself (and its 5 and 7, a face of their own: see index.html), but never more than a few seconds (offline, there's no font to wait for)
 async function fontsReady() {
   const sheet = document.getElementById('webfonts'), t0 = performance.now();
   while (sheet && !sheet.dataset.done && performance.now() - t0 < 4000) await new Promise(r => setTimeout(r, 50));
-  await Promise.race([Promise.all([document.fonts.load(`600 40px ${FONT}`), document.fonts.load(`400 20px ${FONT}`)]), new Promise(r => setTimeout(r, 2500))]);
+  await Promise.race([Promise.all([document.fonts.load(`600 40px ${FONT}`, 'a57'), document.fonts.load(`400 20px ${FONT}`, 'a57')]), new Promise(r => setTimeout(r, 2500))]);
 }
 
 // a person's avatar is fetched large enough to shrink to any face on a card
@@ -56,11 +57,35 @@ function pixelFace(p, n) {
   return p.sizes.get(n);
 }
 
+// Chinese, which the pixel font doesn't have: the reader's own font, drawn small enough that a character
+// is a dozen or so pixels, each of them either ink or not, and blown up to size
+const HAN = /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/;
+const runsOf = txt => HAN.test(txt) ? txt.match(/[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]+|[^\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]+/g) : [txt];
+const hanFont = (em, w) => `${w} ${em}px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'WenQuanYi Micro Hei', sans-serif`;
+const emOf = px => Math.round(px / Math.max(1, Math.floor(px / 15))); // (its size in its own pixels: under fifteen, strokes run together)
+const hanWidth = (txt, px) => [...txt].length * px;
+let hanTmp = null;
+function drawHan(g, txt, x, y, px, w, color) {
+  const em = emOf(px), chars = [...txt], c = hanTmp ??= document.createElement('canvas');
+  c.width = chars.length * em; c.height = Math.ceil(em * 1.4);
+  const t = c.getContext('2d', { willReadFrequently: true });
+  t.font = hanFont(em, w > 400 ? 500 : 400); // (any bolder and strokes run together)
+  t.textAlign = 'left'; t.textBaseline = 'alphabetic'; t.fillStyle = color;
+  chars.forEach((ch, i) => t.fillText(ch, i * em, em));
+  const img = t.getImageData(0, 0, c.width, c.height);
+  for (let i = 3; i < img.data.length; i += 4) img.data[i] = img.data[i] > (w > 400 ? 135 : 110) ? 255 : 0;
+  t.putImageData(img, 0, 0);
+  const k = px / em, smooth = g.imageSmoothingEnabled;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(c, x, y - em * k, c.width * k, c.height * k);
+  g.imageSmoothingEnabled = smooth;
+}
+
 // where the text goes on a W × H design (and so the bands the city keeps clear of), and how to paint it
 function layout(g, format, info, { W, H, full, scale, people }) {
   const lead = info.lead ?? 'built like '; // what comes before the phrase
   const font = (px, w = 400) => { g.font = `${w} ${px}px ${FONT}`; g.letterSpacing = UNJOINED; };
-  const width = (txt, px, w) => { font(px, w); return g.measureText(txt).width; };
+  const width = (txt, px, w) => runsOf(txt).reduce((s, r) => s + (HAN.test(r) ? hanWidth(r, px, w) : (font(px, w), g.measureText(r).width)), 0);
   // largest size (down to a floor) at which a line fits
   const fit = (txt, px, max, w = 600, min = 14) => { while (px > min && width(txt, px, w) > max) px -= 1; return px; };
   // a line cut short with … where even at its floor it won't fit (an author's name can be any length)
@@ -70,10 +95,10 @@ function layout(g, format, info, { W, H, full, scale, people }) {
     return `${txt.trimEnd()}…`;
   };
   const wrap = (txt, px, max, lines) => {
-    font(px); const out = []; let cur = '';
-    for (const word of txt.split(' ')) {
-      const next = cur ? `${cur} ${word}` : word;
-      if (g.measureText(next).width <= max || !cur) cur = next; else { out.push(cur); cur = word; }
+    const out = []; let cur = '';
+    // (Chinese breaks anywhere but before a mark that closes something)
+    for (const word of txt.match(HAN) ? txt.match(/ ?(?:[^\s\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]+|[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef][，。：）、·]*)/g) : txt.split(/(?= )/)) {
+      if (width(cur + word, px) <= max || !cur) cur += word; else { out.push(cur); cur = word.trimStart(); }
     }
     if (cur) out.push(cur);
     if (out.length > lines) { out.length = lines; out[lines - 1] = out[lines - 1].replace(/\s*\S*$/, '') + '…'; }
@@ -85,9 +110,19 @@ function layout(g, format, info, { W, H, full, scale, people }) {
     g.fillStyle = PAPER; g.fillRect(x + BORDER, y + BORDER, w - BORDER * 2, h - BORDER * 2);
   };
   const text = (txt, x, y, px, color = INK, w = 400, align = 'left') => {
-    font(px, w); g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(txt, x, y);
+    g.textBaseline = 'alphabetic';
+    if (!HAN.test(txt)) { font(px, w); g.fillStyle = color; g.textAlign = align; g.fillText(txt, x, y); return; }
+    g.textAlign = 'left';
+    let at = align === 'center' ? x - width(txt, px, w) / 2 : align === 'right' ? x - width(txt, px, w) : x;
+    for (const r of runsOf(txt)) {
+      if (HAN.test(r)) drawHan(g, r, at, y, px, w, color); else { font(px, w); g.fillStyle = color; g.fillText(r, at, y); }
+      at += width(r, px, w);
+    }
   };
-  if (info.annual) return yearLayout(info.annual, format, { W, H, width, fit, short, wrap, panel, text, g });
+  if (info.annual) {
+    const tools = { W, H, width, fit, short, wrap, panel, text, g };
+    return info.page && info.page.id !== 'verdict' ? pageLayout(info.annual, info.page, format, tools) : yearLayout(info.annual, format, tools);
+  }
   // the history as a strip of pixel bars, red where it was busiest
   const spark = (x, y, w, h, fs = 14) => {
     const n = Math.max(8, Math.floor(w / 6)), bars = info.activity(n), bw = w / n;
@@ -331,44 +366,50 @@ function layout(g, format, info, { W, H, full, scale, people }) {
 // (the busiest in red) and what it came to. y: year.js's yearOf, with owner, repo, url, and whether the
 // year's new buildings are the ones lit in the picture (lit)
 function yearLayout(y, format, { W, H, width, fit, short, wrap, panel, text, g }) {
-  const n = v => v.toLocaleString('en'), word = (v, one, more) => v === 1 ? one : more;
-  const nums = [
+  const n = v => v.toLocaleString('en'), word = (v, one, more) => v === 1 ? one : more, zh = y.lang === 'zh';
+  const nums = zh ? [
+    [n(y.commits) + (y.part ? '+' : ''), '次提交'],
+    ...(y.people ? [[n(y.people), `人${y.newcomers && !y.founded ? `，${n(y.newcomers)} 位新人` : ''}`]] : []),
+    [n(y.built), `栋新楼${y.lit ? '，亮着' : ''}`, y.lit],
+    [n(y.torn), '栋拆了'],
+  ] : [
     [n(y.commits) + (y.part ? '+' : ''), word(y.commits, 'commit', 'commits')],
     // (everyone's new in the first year; a city only bots work on has no people to count)
     ...(y.people ? [[n(y.people), `${word(y.people, 'person', 'people')}${y.newcomers && !y.founded ? `, ${n(y.newcomers)} new` : ''}`]] : []),
     [n(y.built), `went up${y.lit ? ', lit' : ''}`, y.lit],
     [n(y.torn), 'came down'],
   ];
-  // the file's own name, with its folder when the name alone says nothing (index.js, mod.rs, tests.py)
-  const parts = y.busiest?.path.split('/') ?? [], plain = /^(index|main|mod|lib|init|__init__|readme|page|route|setup|tests?|utils?|types)\./i.test(parts.at(-1) ?? '');
-  const file = parts.slice(plain ? -2 : -1).join('/'), busy = y.busiest && ` · ${n(y.busiest.commits)} ${word(y.busiest.commits, 'commit', 'commits')}`;
+  const file = y.busiest && fileName(y.busiest.path), busy = y.busiest && ` · ${n(y.busiest.commits)} ${zh ? '次提交' : word(y.busiest.commits, 'commit', 'commits')}`;
   const months = (x, top, w, h, fs) => {
     const max = Math.max(...y.months), bw = w / 12, gap = Math.max(4, Math.round(bw * 0.2));
     y.months.forEach((v, i) => {
       const bh = v ? Math.max(4, Math.round(v / max * h)) : 2, bx = Math.round(x + i * bw + gap / 2);
       g.fillStyle = v === max ? ACCENT : v ? SOFT : BAR_OFF;
       g.fillRect(bx, top + h - bh, Math.round(bw - gap), bh);
-      text('JFMAMJJASOND'[i], bx + Math.round(bw - gap) / 2, top + h + fs + 3, fs, v === max ? ACCENT : SOFT, v === max ? 600 : 400, 'center');
+      text(zh ? String(i + 1) : 'JFMAMJJASOND'[i], bx + Math.round(bw - gap) / 2, top + h + fs + 3, fs, v === max ? ACCENT : SOFT, v === max ? 600 : 400, 'center');
     });
   };
   const busiest = (x, base, px, max) => {
     if (!busy) return;
-    const lead = 'busiest: ', room = max - width(lead, px) - width(busy, px);
+    const lead = zh ? '最忙：' : 'busiest: ', room = max - width(lead, px) - width(busy, px);
     text(lead, x, base, px, SOFT);
     const f = short(file, px, room);
     text(f, x + width(lead, px), base, px, INK, 600);
     text(busy, x + width(lead, px) + width(f, px, 600), base, px, SOFT);
   };
   const whole = y.owner ? `${y.owner}/${y.repo}` : y.repo;
+  // (a year with a name of its own goes by that, with what kind of year it was under it)
+  const { name, proof, title, reason } = wordsOf(y, y.lang), called = name ?? title, said = name ? [...(proof ? proof.split(' · ') : []), `${title}${zh ? '：' : ': '}${reason}`] : [reason];
   if (format === 'landscape') {
     const PW = 384, iw = PW - P * 2, x = M + P;
+    if (said.length > 2) said[2] = title; // (with two facts there's no room for why: the months need it)
     return { bands: { left: (M + PW + 12) / W, right: 12 / W, top: 16 / H, bottom: 16 / H }, paint() {
       panel(M, M, PW, H - M * 2);
       const rp = fit(whole, 26, iw); let v = M + P + 22;
       text(short(whole, rp, iw), x, v, rp, INK, 600);
       v += 92; text(String(y.year), x - 4, v, 110, ACCENT, 600);
-      v += 40; text(y.title, x, v, fit(y.title, 32, iw), INK, 600);
-      for (const l of wrap(y.reason, 17, iw, 2)) { v += 24; text(l, x, v, 17, SOFT); }
+      v += 40; text(called, x, v, fit(called, 32, iw), INK, 600);
+      for (const s of said) { v += 4; for (const l of wrap(s, 17, iw, 2)) { v += 22; text(l, x, v, 17, SOFT); } }
       // bottom up: the address, the busiest file, the numbers two by two, the months
       let b = H - M - P - 4;
       const up = fit(y.url, 20, iw, 600, 11);
@@ -388,7 +429,7 @@ function yearLayout(y, format, { W, H, width, fit, short, wrap, panel, text, g }
   // square and story: the year on top, what it came to below
   const story = format === 'story', z = v => Math.round(v * (story ? 1.7 : 1.2)), iw = W - M * 2 - P * 2, x = M + P;
   const rp = fit(whole, z(26), iw), yp = z(story ? 120 : 84), beside = !story;
-  const topH = P * 2 + rp + z(10) + yp * 0.8 + (beside ? z(8) : z(38) + z(28)) + z(6);
+  const topH = P * 2 + rp + z(10) + yp * 0.8 + (beside ? z(8) : z(38) + z(28)) + z(6) + (said.length - 1) * z(24);
   const botH = P * 2 + z(52) + z(20) + z(66) + z(30) + z(32);
   return { bands: { top: (M + topH + 12) / H, bottom: (M + botH + 12) / H }, paint() {
     panel(M, M, W - M * 2, topH);
@@ -398,8 +439,8 @@ function yearLayout(y, format, { W, H, width, fit, short, wrap, panel, text, g }
     // (a square has no height to spare: what kind of year goes beside the year)
     const tx = beside ? x + width(String(y.year), yp, 600) + z(18) : x, tw = iw - (tx - x);
     if (beside) v -= z(28); else v += z(38);
-    text(y.title, tx, v, fit(y.title, z(32), tw), INK, 600);
-    v += z(26); text(short(y.reason, z(18), tw, 400), tx, v, z(18), SOFT);
+    text(called, tx, v, fit(called, z(32), tw), INK, 600);
+    for (const s of said) { v += z(25); const px = fit(s, z(18), tw, 400, z(13)); text(short(s, px, tw, 400), tx, v, px, SOFT); }
     const by = H - M - botH;
     panel(M, by, W - M * 2, botH);
     months(x, by + P, iw, z(52), z(13));
@@ -414,6 +455,37 @@ function yearLayout(y, format, { W, H, width, fit, short, wrap, panel, text, g }
   } };
 }
 
+// One page of the year (year.js's pagesOf): what it's about, big, on a panel in the top corner, and the
+// city as it was then. The page on the people has them all on a lawn along the foot of the picture, the
+// year's newcomers waving (gather: their lawn, footH: how much of the design's height it takes).
+function pageLayout(y, page, format, { W, H, width, fit, short, wrap, panel, text, g }) {
+  const wide = format === 'landscape', big = wide ? 1 : format === 'story' ? 1.7 : 1.25, z = v => Math.round(v * big);
+  const PW = wide ? 430 : W - M * 2, iw = PW - P * 2, x = M + P;
+  const whole = y.owner ? `${y.owner}/${y.repo}` : y.repo, art = 2 / g.getTransform().a;
+  const bp = fit(page.big, z(76), iw, 600, z(26)), title = short(page.big, bp, iw);
+  const lines = page.lines.map(l => wrap(l, z(21), iw, 3));
+  const head = `${whole} · ${y.year}`, hp = fit(head, z(18), iw, 600, 11), up = fit(y.url, z(16), iw, 400, 11);
+  const ph = P * 2 + hp + z(34) + bp + z(4) + lines.reduce((s, l) => s + l.length * z(26) + z(6), 0) + z(12) + up + 4;
+  let gather = null, footH = 0;
+  if (page.id === 'people') {
+    const fresh = y.newcomers && !y.founded ? new Set(y.folk.filter(p => p.t >= y.from && p.t < y.to)) : null;
+    gather = gatheringOf(y.folk, Math.round(W / art), Math.round((H - M - ph) * (wide ? 0.82 : 0.5) / art), Math.floor(z(84) / art), fresh);
+    footH = gather.h * art;
+  }
+  return { gather, footH,
+    bands: wide ? { left: (M + PW + 12) / W, right: 12 / W, top: 16 / H, bottom: (footH + 16) / H } : { top: (M + ph + 12) / H, bottom: (footH + 16) / H },
+    paint() {
+      panel(M, M, PW, ph);
+      let v = M + P + hp * 0.85;
+      text(short(head, hp, iw), x, v, hp, INK, 600);
+      v += z(34); text(page.kicker, x, v, z(20), SOFT);
+      v += bp + z(4) - bp * 0.12; text(title, x - 2, v, bp, ACCENT, 600);
+      v += bp * 0.12 + z(4);
+      for (const l of lines) { v += z(6); for (const t of l) { v += z(26); text(t, x, v - z(6), z(21), INK); } }
+      text(short(y.url, up, iw, 400), x, M + ph - P, up, SOFT);
+    } };
+}
+
 // info: { owner, repo, phrase, reasons[], stats: [[n, word]…], years: [a, b], activity(n) → 0..1 bars, url }
 // capture(artW, artH, bands) → ImageData of the grown city framed inside the bands (fractions of the frame)
 export async function drawCard(format, info, capture, { k = 2, full = false } = {}) {
@@ -425,9 +497,37 @@ export async function drawCard(format, info, capture, { k = 2, full = false } = 
   g.scale(k, k);
   const { bands, paint } = layout(g, format, info, { W, H, full });
   // the city fills the card (its sky and ground are the background), framed between the panels
-  blit(g, capture(Math.round(W * k / 2), Math.round(H * k / 2), bands, info.annual?.year), W, H);
+  blit(g, capture(Math.round(W * k / 2), Math.round(H * k / 2), bands, info.annual?.view), W, H);
   paint();
   return out;
+}
+
+// One page of a year in review as a picture of its own, to save or share (story.js plays them)
+export async function drawPage(format, year, page, capture, { k = 2 } = {}) {
+  const { W, H } = FORMATS[format];
+  await fontsReady();
+  if (page.id === 'people') await loadFaces(year.folk);
+  const out = document.createElement('canvas');
+  out.width = W * k; out.height = H * k;
+  const g = out.getContext('2d');
+  g.scale(k, k);
+  const { bands, paint, gather, footH } = layout(g, format, { annual: year, page }, { W, H });
+  blit(g, capture(Math.round(W * k / 2), Math.round(H * k / 2), bands, page.view), W, H);
+  if (gather) { g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(year.folk.length), 0, H - footH, W, footH); }
+  paint();
+  return out;
+}
+// Only the words of the year's card, for W × H of the design at k screen pixels to each of its units:
+// { canvas, bands }, the bands the city should keep clear of
+export async function yearWords(year, format, W, H, k) {
+  await fontsReady();
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(W * k); canvas.height = Math.round(H * k);
+  const g = canvas.getContext('2d');
+  g.scale(k, k);
+  const { bands, paint } = layout(g, format, { annual: year }, { W, H });
+  paint();
+  return { canvas, bands };
 }
 
 // art pixels → 2×2 blocks
@@ -533,7 +633,7 @@ export async function filmCity(kind, format, info, stage, { people = false, prog
 // (year: the picture of a year in review, see year.js; its button says which year)
 const KINDS = { png: 'image', year: 'year', gif: 'GIF', mp4: 'video', badge: 'README badge' };
 const BADGES = [['', 'shields style'], ['pixel', 'pixel'], ['card', 'info card']];
-export function openShareDialog({ info, capture, stage, link, filename, badge, year, kind = 'png' }) {
+export function openShareDialog({ info, capture, stage, link, filename, badge, year, play, kind = 'png' }) {
   document.getElementById('card-dialog')?.remove();
   const box = document.createElement('div');
   box.id = 'card-dialog';
@@ -548,7 +648,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
       <label class="card-hd"><input type="checkbox" data-o="full"> full bleed</label>
       <label class="card-hd"><input type="checkbox" data-o="hd"> extra sharp (3×)</label>
       <label class="card-hd card-film"><input type="checkbox" data-o="people" checked> who joined</label>
-      <button data-a="download">download</button><button data-a="copy">copy image</button>
+      <button data-a="play" hidden>▶ page by page</button><button data-a="download">download</button><button data-a="copy">copy image</button>
       <button data-a="share" hidden>share…</button><button data-a="link">copy link</button>
     </div></div>`;
   document.body.append(box);
@@ -578,7 +678,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     if (isBadge) {
       box.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
       box.querySelectorAll('.card-hd').forEach(l => { l.hidden = true; });
-      $('[data-a=copy]').hidden = true; img.hidden = video.hidden = true; status.hidden = true;
+      $('[data-a=copy]').hidden = $('[data-a=play]').hidden = true; img.hidden = video.hidden = true; status.hidden = true;
       box.querySelectorAll('[data-b]').forEach(i => { i.src = badgeUrl(i.dataset.b); });
       return;
     }
@@ -587,6 +687,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     // (a picture's options, and a film's: who joined, when the city has more than one person to show)
     box.querySelectorAll('.card-hd').forEach(l => { l.hidden = l.classList.contains('card-film') ? still() || !info.crowd || !!info.person : !still() || kind === 'year' && !!l.querySelector('[data-o=full]'); });
     $('[data-a=copy]').hidden = !still();
+    $('[data-a=play]').hidden = kind !== 'year' || !play;
     status.hidden = false; status.textContent = still() ? 'drawing…' : 'filming…';
     img.style.opacity = video.style.opacity = 0.35; blob = null;
     await new Promise(r => setTimeout(r, 40)); // let the status show first
@@ -617,6 +718,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
   box.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => { format = b.dataset.f; render(); }; });
   box.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { kind = b.dataset.k; render(); }; });
   box.querySelectorAll('[data-o]').forEach(i => { i.onchange = render; });
+  $('[data-a=play]').onclick = () => { close(); play(); };
   $('[data-a=download]').onclick = () => {
     if (!blob) return;
     const a = document.createElement('a');
@@ -627,7 +729,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     catch { flash(e.target, "can't copy here"); }
   };
   $('[data-a=share]').onclick = async () => {
-    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: kind === 'year' ? `${year.year} in ${year.owner ? year.owner + '/' : ''}${year.repo}: ${year.title}, ${year.reason}` : info.person ? `${info.person.name} ${info.person.verb} ${info.person.n} of the ${info.person.of} buildings in ${info.owner ? info.owner + '/' : ''}${info.repo}` : `${info.owner ? info.owner + '/' : ''}${info.repo} is built like ${info.phrase}`, url: linkNow() }); }
+    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: kind === 'year' ? (year.lang === 'zh' ? `${year.owner ? year.owner + '/' : ''}${year.repo} 的 ${year.year}：${inShort(year, 'zh')}` : `${year.year} in ${year.owner ? year.owner + '/' : ''}${year.repo}: ${inShort(year)}`) : info.person ? `${info.person.name} ${info.person.verb} ${info.person.n} of the ${info.person.of} buildings in ${info.owner ? info.owner + '/' : ''}${info.repo}` : `${info.owner ? info.owner + '/' : ''}${info.repo} is built like ${info.phrase}`, url: linkNow() }); }
     catch { /* cancelled */ }
   };
   box.querySelectorAll('[data-md]').forEach(b => {

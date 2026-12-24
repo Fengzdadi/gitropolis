@@ -1,5 +1,6 @@
 // Every building gets a shape that comes from its file: role and structure pick the form,
 // age picks the era, the busiest files get spires and the most-edited ones keep a crane on site.
+import { NIGHT_AT } from './pixel.js';
 import * as THREE from 'three';
 import { addFacadeDetail } from './surfaces.js';
 
@@ -216,6 +217,9 @@ function paint(g, t) {
   }
 }
 
+// moving day: how many seconds the lots take to clear, all the setting off, and one flight
+export const MOVE = { clear: 0.5, over: 2, fly: 1 };
+
 // one merged mesh for the whole city; a per-vertex building id, and each building's base height,
 // birth and death time, let a shader grow every building from the ground when the timeline reaches
 // it (and take a deleted file's back down when it goes)
@@ -295,7 +299,15 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   let live = files.length;
   while (live > 0 && gone(live - 1)) live--;
   const own = { tMeta: { value: metaTex }, uLive: { value: live }, uEnd: { value: files.some((f, i) => i < live && gone(i)) ? 9 : 1 } };
-  const vars = 'attribute float aId; uniform float uTimeline, uUntil, uLive, uEnd; uniform highp sampler2D tMeta;';
+  // moving day, in the year in review: where each building that moves comes from (how far off its lot, in
+  // x and z), and when it sets off. uMove: the seconds since it began
+  own.tMove = { value: new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType) };
+  own.uMove = shared.uMove; own.uHop = { value: unit * 3 };
+  // and which are worked on in its last page: [when its turn comes (0..1), how high it is, 1]. uWork: how
+  // far on the work is, 0..1 over all of them
+  own.tWork = { value: new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType) };
+  own.uWork = shared.uWork;
+  const vars = 'attribute float aId; uniform float uWork; uniform highp sampler2D tWork; uniform float uMove, uHop; uniform highp sampler2D tMove; uniform float uTimeline, uUntil, uLive, uEnd, uStory; uniform highp sampler2D tMeta; uniform sampler2D tState;';
   // (texelFetch reads the texel itself: no filtering or coordinate rounding between an id and its building)
   const grow = `
     ivec2 cell = ivec2(int(aId) % ${SW}, int(aId) / ${SW});
@@ -308,6 +320,23 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
       grow = smoothstep(b0, b0 + 0.03, uTimeline) * step(meta.y, uUntil) * (meta.z > uUntil ? 1.0 : 1.0 - smoothstep(d0, d0 + 0.02, uTimeline));
       transformed.y = meta.x + (transformed.y - meta.x) * grow;
     }
+    // (the year in review raises and fells each building itself, a moment for each: see syncState)
+    if (uStory > 0.5) {
+      float base = texelFetch(tMeta, cell, 0).x;
+      grow = texelFetch(tState, cell, 0).a * 1.25;
+      transformed.y = base + (position.y - base) * grow;
+    }
+    // the old lots are cleared, then everyone comes over from where they were, up in an arc and down
+    if (uMove > 0.0) {
+      vec4 mv = texelFetch(tMove, cell, 0);
+      if (mv.w > 0.5) {
+        float base = texelFetch(tMeta, cell, 0).x, k = clamp((uMove - mv.z) / ${MOVE.fly.toFixed(2)}, 0.0, 1.0), e = k * k * (3.0 - 2.0 * k);
+        float here = uMove < mv.z ? 1.0 - smoothstep(0.0, ${MOVE.clear.toFixed(2)}, uMove) : smoothstep(0.0, 0.2, k);
+        grow *= here;
+        transformed.y = base + (transformed.y - base) * here;
+        if (uMove >= mv.z) { transformed.xz += mv.xy * (1.0 - e); transformed.y += sin(e * 3.14159) * uHop; }
+      }
+    }
     transformed *= step(0.001, grow);`;
   // per-building live state (commit flash, focus) in a second small texture, looked up the same way
   const stateData = new Uint8Array(SW * SH * 4);
@@ -315,12 +344,26 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   stateTex.needsUpdate = true;
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uUntil: shared.uUntil, uFocus: shared.uFocus, uLit: shared.uLit, tState: { value: stateTex } }, own);
+    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uUntil: shared.uUntil, uStory: shared.uStory, uFade: shared.uFade, uFocus: shared.uFocus, uLit: shared.uLit, uNight: shared.uNight, uTurn: shared.uTurn, uLamps: shared.uLamps, tState: { value: stateTex } }, own);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\n${vars} uniform sampler2D tState; varying vec3 vState;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grow}\nvState = texelFetch(tState, cell, 0).rgb;`);
+      .replace('#include <common>', `#include <common>\n${vars} varying vec3 vState; uniform float uNight, uTurn, uLamps; varying float vUp, vFoot; varying vec2 vWork;\n${NIGHT_AT}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grow}\nvState = texelFetch(tState, cell, 0).rgb;
+        // night, in the year in review: this share of the buildings have someone up, spread evenly over
+        // the city, and their lights come on one building after another
+        vUp = 0.0; vFoot = 0.0; vWork = vec2(0.0);
+        if (uWork > 0.0) {
+          vec4 job = texelFetch(tWork, cell, 0);
+          if (job.z > 0.5) vWork = vec2(clamp((uWork * 1.9 - job.x) / 0.9, 0.0, 1.0), job.y);
+          vFoot = transformed.y - texelFetch(tMeta, cell, 0).x;
+        }
+        if (uNight > 0.0) {
+          // (vUp: over a half once it's dark enough there for this one)
+          vec2 on = (projectionMatrix * modelViewMatrix * vec4(transformed, 1.0)).xy * 0.5 + 0.5;
+          vUp = step(fract(aId * 0.61803 + 0.3), uLamps) * (0.501 + nightAt(on) - (0.4 + 0.55 * fract(aId * 0.7548)));
+          vFoot = transformed.y - texelFetch(tMeta, cell, 0).x;
+        }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vState; uniform float uFocus, uLit;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vState; uniform float uFocus, uLit, uFade;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         // a building touched by a commit flashes warm; when one is focused, the rest of the city recedes
         // (when one person's buildings are lit, scattered through the city, the rest fade to pale ghosts
@@ -329,7 +372,8 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
         if (uFocus >= 0.0) {
           float l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           vec3 ghost = mix(mix(diffuseColor.rgb, vec3(l), 0.8), vec3(0.76, 0.75, 0.73), 0.4), theirs = mix(vec3(l), diffuseColor.rgb, 1.3) * 1.08;
-          diffuseColor.rgb = uLit > 0.5 ? mix(ghost, theirs, vState.g) : diffuseColor.rgb * mix(0.55, 1.0, vState.g);
+          // (uFade: how far that has come about, 1 but in the year in review, where it's gradual)
+          diffuseColor.rgb = mix(diffuseColor.rgb, uLit > 0.5 ? mix(ghost, theirs, vState.g) : diffuseColor.rgb * mix(0.55, 1.0, vState.g), uFade);
         }
         // the district under the pointer lights up a little
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.93, 0.7), vState.b * 0.2);`);
@@ -337,7 +381,7 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   addFacadeDetail(mat, { unit, shared });
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uUntil: shared.uUntil }, own);
+    Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uUntil: shared.uUntil, uStory: shared.uStory, tState: { value: stateTex } }, own);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${vars}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grow}`);
@@ -345,9 +389,22 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.userData.syncState = () => {
     for (let i = 0; i < files.length; i++) { stateData[i * 4] = Math.min(255, heat[i] * 255) | 0; stateData[i * 4 + 1] = focus[i] * 255; stateData[i * 4 + 2] = glow ? glow[i] * 255 : 0; }
+    // (rise: how much of each building is up, 0..1.25: over 1 is one springing up past its height)
+    const rise = mesh.userData.rise;
+    if (rise) for (let i = 0; i < files.length; i++) stateData[i * 4 + 3] = Math.round(Math.min(1.25, Math.max(0, rise[i])) * 204);
     stateTex.needsUpdate = true;
   };
   mesh.userData.bytes = bytes;
+  const perBuilding = (u, list) => {
+    const d = new Float32Array(SW * SH * 4);
+    for (const [i, a, b, c = 1, e = 1] of list) d.set([a, b, c, e], i * 4);
+    u.value.dispose();
+    u.value = new THREE.DataTexture(d, SW, SH, THREE.RGBAFormat, THREE.FloatType);
+    u.value.needsUpdate = true;
+  };
+  mesh.userData.setWork = list => perBuilding(own.tWork, list); // [building, when its turn comes, its height]
+  // list: [building, dx, dz, when it sets off]
+  mesh.userData.setMoves = list => perBuilding(own.tMove, list);
   mesh.customDepthMaterial = depth;
   mesh.castShadow = mesh.receiveShadow = castShadow;
   mesh.frustumCulled = false;
