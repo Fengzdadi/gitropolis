@@ -23,6 +23,22 @@
      optional: their stylesheet doesn't block the page, and without it the city uses system fonts -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link id="webfonts" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&family=Pixelify+Sans:wght@400;600&family=JetBrains+Mono:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'; this.dataset.done = 1" onerror="this.dataset.done = 1">
+<!-- The pixel font's 5 is all but its S ("S4 people") and its 7 a wide 1 ("41" for 47). These are drawn anew
+     on the font's own grid, a row at a time:
+       5   #####  #....  ####.  ....#  ....#  #...#  .###.
+       7   #####  ....#  ....#  ...#.  ..#..  ..#..  ..#..
+     A face of the same family for those two characters, and after the font's own, it's the one used; it's
+     only switched on once the font's stylesheet is here, or a system font would get pixel digits -->
+<style id="digits" media="not all">
+  @font-face { font-family: 'Pixelify Sans'; font-weight: 400; unicode-range: U+35, U+37; src: url(data:font/woff2;base64,d09GMgABAAAAAAGkAAoAAAAAA2wAAAFcAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAPAqCBIFsATYCJAMICwgABCAFcgcgG5sCCB4HdhtXQtPDzcpC8BEPX/v9zt1dPi6JIf2ISjdppo1KSt4SQ4XSYTpU3t9v7lfWuA6dSCSlNxhjqaUZEyFrYfJO3uLtx4HPpPNQvoe/F8M4wCzTQKe7wAN7jYLaJlcIjYlJfOHcMvdFJa3HV4NiGANYO4V3M+ay/x/yW/gA8ZFiFCRk9MkCfYo6aoqQipqqIv5F9VV9CgBkUEMvNglnBCiAFs2lzc9Ccx6KQ9Cho+ROO1PNbVbSjXfPtGWsFqwjlJdGjv/0Q8opQ/qQBEc5EhLvLI3ijeTbzuyeuAM9vSeOS5KJnJ60wWedMFVYfGQf9+NAILh/3E8SI/pryvkHvveCq6gWVb+pPT0QsgSCJ4RpXeJWNoTJCkEKy5ZlVteykpAWszV6oRsBkqxbFqVZGNOXXUxqZu+6c19+cigP77ozzSMcH3enc9otVotR5+C51gnjITTuTGcA) format('woff2'); }
+  @font-face { font-family: 'Pixelify Sans'; font-weight: 600; unicode-range: U+35, U+37; src: url(data:font/woff2;base64,d09GMgABAAAAAAGoAAoAAAAAA2gAAAFgAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAPAqCAIFsATYCJAMICwgABCAFcgcgG5sCAJ6HsbH0qaTZPW9XjSKEH/Hw337tvplZNKmnjaiEImaR1mmJQ4XS2dOh8q9tOrNJMtfN7tCt619ortnE0sUcR7QXGniwBu//3dQbC/8Bn0nPQxkLdEwrjAPMQixNe1EggU2jQLbJFMEjSLSsp+Ppi0o6Tmcq3Brw5il8mLeYr/8G+T0mAOIzYRwkZHTLAt2KOpoUId2SVxX5X1Tf1ZcAQAZN6MIWxS0FFECb1iL928hdcAQ90tzR9m5esvQ8/dueYZw2nEtmV0evP3wLEHAA3hhUqPTZuvPLogRMUS7klox099zaTvEDBD4g4YUTRYsDA+QDEfeG/UAgOH2rEmbtryXnBvzsO4/5urj6Tf1JUGQJBC8Qp+MOZX1CCE7sGsWaNZPVtY0kHFUsCBA6ECDJOmRRWoVJ3fXFpMnCa7Ov038cko0+NbZxc6emvGrsVpPZpNfYUE8abTauqWg7Aw==) format('woff2'); }
+</style>
+<script>
+  {
+    const sheet = document.getElementById('webfonts'), on = () => { if (sheet.media === 'all') document.getElementById('digits').media = 'all'; };
+    on(); sheet.addEventListener('load', on);
+  }
+</script>
 <style>
   :root {
     --bg: #05020d; --ink: #e9e4ff; --dim: #8f86b8; --neon: #4ef0ff; --pink: #ff4fd8; --panel: rgba(12, 8, 30, .72);
@@ -53,6 +69,7 @@
   #track:focus-visible { box-shadow: 0 0 0 2px var(--neon); }
   #links { position: fixed; right: 18px; bottom: 26px; display: flex; gap: 14px; align-items: center; font-size: 12px; }
   #links a, #links button { all: unset; cursor: pointer; color: var(--dim); }
+  #links [hidden] { display: none; }
   #links a:hover, #links button:hover { color: #fff; text-decoration: underline; }
   #hud h1 a { color: inherit; text-decoration: none; pointer-events: auto; }
   #hud h1 a:hover { text-decoration: underline; text-decoration-thickness: 3px; }
@@ -203,6 +220,55 @@
   #card-dialog .card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   #card-dialog .card-hd + .card-hd { margin-right: auto; }
   #card-dialog .card-hd { font-size: 13px; margin-right: 10px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  /* the year in review, played over the city itself (story.js). --u: a unit of the panel's design, as many
+     pixels as the window has room for */
+  body.in-review > :not(canvas):not(#year-story) { visibility: hidden !important; }
+  #year-story { position: fixed; inset: 0; z-index: 50; font-family: 'Pixelify Sans', monospace; color: #14121c; touch-action: manipulation; user-select: none; -webkit-user-select: none; outline: none; letter-spacing: .01px; }
+  #year-story button { all: unset; box-sizing: border-box; cursor: pointer; }
+  #year-story button[hidden] { display: none; }
+  #year-story button:focus-visible { outline: 3px solid #f2c14e; outline-offset: -3px; }
+  #year-story .ys-top { position: absolute; z-index: 3; top: 0; left: 0; right: 0; height: 44px; padding: 0 14px; display: flex; gap: 10px; align-items: center; }
+  #year-story .ys-bars { flex: 1; display: flex; gap: 6px; }
+  #year-story .ys-bars i { flex: 1; height: 10px; border: 2px solid #14121c; background: rgba(20, 18, 28, .45); }
+  #year-story .ys-bars b { display: block; height: 100%; width: 100%; background: #f2c14e; transform: scaleX(0); transform-origin: 0 0; }
+  #year-story .ys-top button { width: 32px; height: 32px; display: grid; place-items: center; font-size: 17px; background: #f2efe9; border: 3px solid #14121c; }
+  #year-story .ys-top button:hover { background: #f2c14e; }
+  #year-story .ys-go { position: absolute; z-index: 2; top: 44px; bottom: 56px; right: 0; width: 65%; }
+  #year-story .ys-go.back { right: auto; left: 0; width: 35%; }
+  #year-story .ys-panel { position: absolute; z-index: 1; box-sizing: border-box; overflow: hidden; background: #f2efe9; border: calc(var(--u) * 4) solid #14121c; box-shadow: calc(var(--u) * 6) calc(var(--u) * 6) 0 #14121c; transition: height .4s cubic-bezier(.3, .9, .3, 1); }
+  #year-story .ys-in { padding: calc(var(--u) * 18); }
+  #year-story .ys-in p { margin: 0; line-height: 1.24; overflow-wrap: anywhere; }
+  #year-story .ys-head { font-size: calc(var(--u) * 18); font-weight: 600; }
+  #year-story .ys-kick { font-size: calc(var(--u) * 20); color: #4a4458; padding-top: calc(var(--u) * 12); min-height: 1.24em; }
+  #year-story .ys-big { font-weight: 600; color: #c0413b; white-space: nowrap; line-height: 1.12 !important; min-height: 1.12em; }
+  #year-story .ys-track { padding-top: calc(var(--u) * 12); }
+  #year-story .ys-track[hidden] { display: none; }
+  #year-story .ys-months { display: flex; gap: calc(var(--u) * 5); height: calc(var(--u) * 84); }
+  #year-story .ys-months div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; font-size: calc(var(--u) * 13); line-height: calc(var(--u) * 20); color: #9c97a8; }
+  #year-story .ys-months div.on { color: #14121c; }
+  #year-story .ys-months i { background: #4a4458; transform: scaleY(0); transform-origin: 50% 100%; min-height: 0; }
+  #year-story .ys-months span { flex: none; }
+  #year-story .ys-track b { display: block; height: calc(var(--u) * 6); background: #c0413b; transform: scaleX(0); transform-origin: 0 0; }
+  #year-story .ys-lines p { font-size: calc(var(--u) * 21); padding-top: calc(var(--u) * 6); opacity: 0; transform: translateY(calc(var(--u) * 8)); }
+  #year-story .ys-lines p.on { opacity: 1; transform: none; transition: opacity .3s, transform .3s cubic-bezier(.2, .9, .3, 1.3); }
+  #year-story canvas { position: absolute; left: 0; pointer-events: none; }
+  #year-story .ys-lawn { bottom: 56px; image-rendering: pixelated; }
+  #year-story .ys-card { z-index: 1; top: 44px; opacity: 0; clip-path: inset(0 0 100% 0); }
+  #year-story .ys-card.on { opacity: 1; clip-path: inset(0); transition: clip-path .7s cubic-bezier(.3, .8, .3, 1); }
+  #year-story .ys-foot { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 56px; padding: 0 10px; background: #14121c; display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 15px; white-space: nowrap; }
+  #year-story .ys-foot button { background: #f2efe9; padding: 8px 12px; text-align: center; }
+  #year-story .ys-foot button:hover, #year-story .ys-foot .on { background: #f2c14e; }
+  #year-story .ys-shapes { display: flex; gap: 2px; margin-right: 8px; }
+  /* on the last page: whose city next (story.js's NEXT is the room it takes) */
+  #year-story .ys-next { position: absolute; z-index: 3; right: 10px; bottom: 64px; height: 44px; display: flex; font-size: 15px; background: #f2efe9; border: 3px solid #14121c; opacity: 0; visibility: hidden; transform: translateY(12px); }
+  #year-story .ys-next.on { opacity: 1; visibility: visible; transform: none; transition: opacity .3s, transform .3s cubic-bezier(.2, .9, .3, 1.3); }
+  #year-story .ys-next label { display: flex; align-items: center; padding: 0 4px 0 12px; white-space: nowrap; font-weight: 600; }
+  #year-story .ys-next input { all: unset; box-sizing: border-box; flex: 1; width: 210px; min-width: 0; padding: 0 8px; font: 16px 'JetBrains Mono', monospace; letter-spacing: 0; user-select: text; -webkit-user-select: text; }
+  #year-story .ys-next input::placeholder { color: #9c97a8; }
+  #year-story .ys-next button { padding: 0 14px; background: #f2c14e; border-left: 3px solid #14121c; white-space: nowrap; }
+  #year-story .ys-next button:hover { background: #ffd873; }
+  @media (max-width: 700px) { #year-story .ys-next { left: 10px; } }
+  @media (max-width: 700px) { #year-story .ys-shapes { display: none; } #year-story .ys-foot { font-size: 14px; } }
   body.recording > :not(canvas):not(#rec) { display: none !important; }
   body.recording canvas { width: 100vw !important; height: auto !important; }
   #rec { position: fixed; top: 12px; left: 12px; color: #ff4fd8; font-size: 14px; letter-spacing: .1em; }
@@ -247,9 +313,13 @@
   #landing p { font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.6; margin: 0 0 22px; }
   #landing form { display: flex; gap: 8px; }
   #landing input { flex: 1; min-width: 0; font: 16px 'JetBrains Mono', monospace; padding: 12px 14px; border: 3px solid #14121c; background: #f2efe9; color: #14121c; }
-  #landing button { font: 16px 'Pixelify Sans', monospace; padding: 0 18px; border: 3px solid #14121c; background: #f2c14e; cursor: pointer; }
+  #landing #go-year { background: #f2efe9; }
+  #landing button:hover, #landing #go-year:hover { background: #ffd873; }
+  #landing button { white-space: nowrap; font: 16px 'Pixelify Sans', monospace; padding: 0 18px; border: 3px solid #14121c; background: #f2c14e; cursor: pointer; }
   #landing .eg { margin-top: 18px; font: 13px 'JetBrains Mono', monospace; }
   #landing .eg a { color: #14121c; margin-right: 12px; }
+  #landing .eg + .eg { margin-top: 8px; }
+  @media (max-width: 560px) { #landing form { flex-wrap: wrap; } #landing input { flex-basis: 100%; } #landing button { flex: 1; padding: 11px 0; } }
 </style>
 <base href="/">
 <script type="importmap">
@@ -333,6 +403,7 @@
 <link rel="modulepreload" href="layouts.js">
 <link rel="modulepreload" href="walls.js">
 <link rel="modulepreload" href="pixel.js">
+<link rel="modulepreload" href="cranes.js">
 <link rel="modulepreload" href="waiting.js">
 <link rel="modulepreload" href="card.js">
 <link rel="modulepreload" href="people.js">
@@ -344,8 +415,9 @@
 <div id="landing"><div class="box">
   <h1>gitropolis</h1>
   <p>Your git repo as a pixel-art city. Swap <b>github.com</b> for this site in any repository's address, or type one here.</p>
-  <form id="go"><input id="repo" placeholder="owner/repo or a GitHub link" autocomplete="off" spellcheck="false" aria-label="GitHub repository"><button>Build</button></form>
+  <form id="go"><input id="repo" placeholder="owner/repo or a GitHub link" autocomplete="off" spellcheck="false" aria-label="GitHub repository"><button>Build</button><button id="go-year" title="Its year in review, played in the city">Year in review</button></form>
   <div class="eg">try <a href="/pallets/flask">pallets/flask</a><a href="/vitejs/vite">vitejs/vite</a><a href="/redis/redis">redis/redis</a><a href="/getify/You-Dont-Know-JS">You-Dont-Know-JS</a></div>
+  <div class="eg">or watch a year <a href="/a327ex/SNKRX?year=2021">SNKRX, 2021</a><a href="/getify/You-Dont-Know-JS?year=2022">You-Dont-Know-JS, 2022</a></div>
 </div></div>
 <div id="hud"><h1></h1><div class="stats"></div></div>
 <div id="date"><div class="d"></div><div class="c"></div></div>
@@ -370,6 +442,7 @@
 <div id="note" role="status" aria-live="polite"></div>
 <div id="links">
   <a id="gh-repo" target="_blank" rel="noopener" hidden>on GitHub ↗</a>
+  <button id="year" title="The year in review, played in the city" hidden></button>
   <button id="share" title="Share this city: a card to post, or the link">share</button>
   <a id="another" href="/" hidden>another repo</a>
   <a id="gh-self" href="https://github.com/Fengzdadi/gitropolis" target="_blank" rel="noopener">★ gitropolis</a>

@@ -650,6 +650,16 @@
       "m": [0,0,0,0,0,0,0,0,0,0,0,16],
       "o": 0,
       "top": ["lib/l10n/gallery_localizations.dart",7],
+      "day": [1576540800,6],
+      "run": [1576454400,5],
+      "gap": [1576886400,9],
+      "clock": [1,0,16],
+      "by": [0,5],
+      "pair": ["lib/l10n/gallery_localizations.dart","lib/l10n/messages_en_US.dart",3],
+      "words": [1,0,0,0],
+      "round": [11,0,16],
+      "week": [0,2,6,3,3,2,0],
+      "said": ["Merge in the flutter gallery (#176)","Modify gallery grinder script to use preferred-ordered-locales (#203)"],
       "people": 8
     },
     "2020": {
@@ -657,13 +667,36 @@
       "m": [58,15,31,36,14,12,24,17,36,16,9,21],
       "o": 247,
       "top": ["lib/data/demos.dart",39],
-      "people": 44
+      "day": [1579824000,9],
+      "run": [1580083200,5],
+      "gap": [1589587200,13],
+      "clock": [4,1,277],
+      "by": [6,82],
+      "pair": ["lib/l10n/gallery_localizations.dart","lib/l10n/messages_en_US.dart",13],
+      "words": [27,1,1,19],
+      "round": [22,5,289],
+      "week": [1,37,72,52,65,50,0],
+      "moved": 246,
+      "said": ["Fix padding of bottom buttons on home page (#201)","Format"],
+      "people": 44,
+      "went": ["codeviewer_cli 1","codeviewer_cli/lib 2","gallery/android 1","gallery/android/app 1","gallery/android/app/src/main/kotlin/io/flutter/demo/gallery 1","gallery/ios/Runner 2","gallery/ios/Runner/Assets.xcassets/LaunchImage.imageset 1","gallery/lib 2","gallery/lib/codeviewer 2","gallery/lib/data 3","gallery/lib/demos/cupertino 6","gallery/lib/demos/material 11","gallery/lib/demos/reference 2","gallery/lib/feature_discovery 3","gallery/lib/l10n 122","gallery/lib/layout 4","gallery/lib/pages 8","gallery/lib/studies/crane 10","gallery/lib/studies/crane/model 3","gallery/lib/studies/rally 7","gallery/lib/studies/rally/charts 3","gallery/lib/studies/rally/tabs 5","gallery/lib/studies/shrine 12","gallery/lib/studies/shrine/model 3","gallery/lib/studies/shrine/supplemental 7","gallery/lib/studies/starter 2","gallery/lib/themes 2","gallery/linux 2","gallery/linux/flutter 2","gallery/macos/Flutter 1","gallery/macos/Runner 2","gallery/test 1","gallery/test/pages 1","gallery/tool 1","gallery/web 1","gallery/windows 6","gallery/windows/flutter 2","l10n_cli/lib 1"]
     },
     "2021": {
       "n": 100,
       "m": [7,12,14,23,16,6,3,1,3,2,3,10],
       "o": 170,
       "top": ["lib/studies/reply/adaptive_nav.dart",9],
+      "day": [1619568000,9],
+      "run": [1619395200,4],
+      "gap": [1626307200,40],
+      "clock": [4,2,83],
+      "by": [6,48],
+      "pair": ["lib/studies/crane/backdrop.dart","lib/studies/shrine/backdrop.dart",2],
+      "words": [19,0,0,11],
+      "round": [23,9,99],
+      "week": [0,20,18,18,16,9,2],
+      "moved": 17,
+      "said": ["[State Restoration] TabController and AnimationController usage (#403)","Transformations demo - re-enable scaling (#572)"],
       "people": 25
     },
     "2022": {
@@ -671,6 +704,16 @@
       "m": [4,4,12,12,26,14,15,16,22,18,8,9],
       "o": 198,
       "top": ["lib/pages/demo.dart",13],
+      "day": [1654128000,8],
+      "run": [1650844800,5],
+      "gap": [1642464000,20],
+      "clock": [4,0,95],
+      "by": [6,38],
+      "pair": ["lib/data/demos.dart","lib/demos/cupertino/cupertino_demos.dart",2],
+      "words": [19,2,1,14],
+      "round": [22,6,103],
+      "week": [0,18,25,26,17,9,0],
+      "said": ["Fix small differences in text rendering (#577)","Nav rail fab (#846)"],
       "people": 34
     },
     "2023": {
@@ -678,6 +721,16 @@
       "m": [21,16,7,15,9,10,10,8,10,14,5,9],
       "o": 56,
       "top": ["lib/main.dart",6],
+      "day": [1698710400,14],
+      "run": [1698710400,3],
+      "gap": [1693958400,55],
+      "clock": [8,1,50],
+      "by": [6,13],
+      "pair": ["windows/runner/win32_window.cpp","windows/runner/win32_window.h",2],
+      "words": [8,0,1,4],
+      "round": [17,2,51],
+      "week": [0,4,12,12,10,11,1],
+      "said": ["Replace deprecated ScrollPhysics.tolerance with new ScrollPhysics.toleranceFor (#856)","Fix deprecated usage of `RawKeyEvent` and `RawKeyboard` (#1063)"],
       "people": 27
     },
     "2024": {
@@ -685,6 +738,15 @@
       "m": [14,0,0,0,0,1,0,0,0,0,0,0],
       "o": 9,
       "top": ["lib/demos/material/picker_demo.dart",1],
+      "day": [1704067200,6],
+      "run": [1705276800,2],
+      "gap": [1705449600,148],
+      "clock": [0,0,6],
+      "by": [6,4],
+      "words": [1,0,0,3],
+      "round": [5,0,7],
+      "week": [0,1,0,2,1,2,0],
+      "said": ["Update README.md (#1047)","Remove link to old gallery that was taken down (#1089)"],
       "people": 4
     },
     "2026": {
@@ -692,6 +754,7 @@
       "m": [0,0,0,0,0,1,0,0,0,0,0,0],
       "o": 2,
       "top": [".github/workflows/build.yml",1],
+      "day": [1780876800,1],
       "people": 1
     }
   }

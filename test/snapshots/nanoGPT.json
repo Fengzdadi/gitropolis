@@ -143,6 +143,15 @@
       "m": [0,0,0,0,0,0,0,0,0,0,0,19],
       "o": 0,
       "top": ["train.py",6],
+      "day": [1672272000,12],
+      "run": [1672185600,3],
+      "clock": [0,0,2],
+      "by": [0,17],
+      "pair": ["sample.py","train.py",2],
+      "words": [2,0,1,2],
+      "round": [9,0,19],
+      "week": [0,0,0,1,1,0,0],
+      "said": ["first very bad commit","simplify the prepare script a lot, write only using one process, seems sufficient for now. ty @LaihoE for suggestion and"],
       "people": 3
     },
     "2023": {
@@ -150,6 +159,16 @@
       "m": [80,36,5,4,6,5,0,0,0,0,0,0],
       "o": 6,
       "top": ["train.py",49],
+      "day": [1675468800,13],
+      "run": [1675036800,9],
+      "gap": [1676505600,17],
+      "clock": [1,10,33],
+      "by": [0,96],
+      "pair": ["bench.py","train.py",7],
+      "words": [24,0,3,6],
+      "round": [22,5,136],
+      "week": [3,6,4,6,2,5,7],
+      "said": ["candidate changes to apis, have to think through more","Fix AssertionError on macOS - need to check CUDA availability for bf16"],
       "people": 32
     },
     "2024": {
@@ -157,6 +176,15 @@
       "m": [4,0,1,0,1,0,0,0,0,0,0,1],
       "o": 4,
       "top": ["train.py",2],
+      "day": [1706140800,3],
+      "run": [1705017600,1],
+      "gap": [1717459200,188],
+      "clock": [2,1,6],
+      "by": [35,2],
+      "words": [3,0,0,1],
+      "round": [5,0,7],
+      "week": [0,0,1,0,1,3,1],
+      "said": ["Move enc to gloabal namespace","fix: ensure non-zero learning rate during warmup at iteration 0"],
       "people": 7
     },
     "2025": {
@@ -164,6 +192,13 @@
       "m": [0,0,0,0,0,0,0,0,0,0,1,0],
       "o": 1,
       "top": ["README.md",1],
+      "day": [1762905600,1],
+      "run": [1762905600,1],
+      "clock": [0,0,1],
+      "by": [1,1],
+      "round": [1,0,1],
+      "week": [0,0,0,1,0,0,0],
+      "said": ["Update README to mention nanochat and deprecation","Update README to mention nanochat and deprecation"],
       "people": 1
     }
   }

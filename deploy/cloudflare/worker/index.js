@@ -10,7 +10,9 @@
 // scanned before, and otherwise has a container clone and scan it (then keeps the result in R2).
 import { Container } from '@cloudflare/containers';
 import puppeteer from '@cloudflare/puppeteer';
+import Anthropic from '@anthropic-ai/sdk';
 import { badgeSVG } from './badge.js';
+import { NAMING, briefOf, nameYear, stillGood } from './naming.js';
 import { SCANNER } from '../container/version.mjs';
 
 export class Scanner extends Container {
@@ -115,7 +117,9 @@ const personKey = async (info, who) => {
 };
 // a year in review's card: under the commit, like a person's, so it goes when the commit's objects do
 const ANNUAL = 1; // bump when only this card changes
-const yearKey = (info, year) => `cards/v${SCANNER}.${CARD}/${info.full.toLowerCase()}/${info.sha}/year${ANNUAL}/${year}.png`;
+// (with the name the year goes by in it: a card drawn before the year had one isn't this one)
+const yearFolder = info => `cards/v${SCANNER}.${CARD}/${info.full.toLowerCase()}/${info.sha}/year${ANNUAL}`;
+const yearKey = (info, year, name) => `${yearFolder(info)}/${year}${name ? `-${name.en.toLowerCase().replace(/[^a-z]+/g, '-')}` : ''}.png`;
 const cityKey = info => `cities/v${SCANNER}/${info.full.toLowerCase()}/${info.sha}.json`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -217,10 +221,12 @@ async function yearCard(info, year, req, env, ctx) {
   const repoCard = () => Response.redirect(new URL(`/api/card/${info.full}.png`, req.url).toString(), 302);
   const headers = { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' };
   if (!YEAR.test(year)) return repoCard();
-  const what = { year, key: yearKey(info, year) };
+  if (!(await summary(env, info))?.years?.includes(+year)) return repoCard();
+  const name = await yearName(info, year, req, env, true).catch(() => null); // (a crawler after a preview doesn't get one thought up)
+  const what = { year, key: yearKey(info, year, name) };
   const hit = await env.CITIES.get(what.key);
   if (hit) return new Response(hit.body, { headers });
-  if (!env.BROWSER || !(await summary(env, info))?.years?.includes(+year)) return repoCard();
+  if (!env.BROWSER) return repoCard();
   let png = await drawOnce(info, req.url, env, what);
   for (let i = 0; png === BUSY && i < 12; i++) {
     await sleep(2000);
@@ -228,6 +234,63 @@ async function yearCard(info, year, req, env, ctx) {
     if (done) png = await done.arrayBuffer();
   }
   return png && png !== BUSY ? new Response(png, { headers }) : repoCard();
+}
+// What a year goes by (naming.js): { en, zh, because }, or null, and then the page's own rules name it.
+// Claude is asked once: the name is kept beside this commit's card, where it's read from, and again for
+// the repo, so the next commit's city has it too (as long as what it rests on holds: for good, once it's
+// December; before that the year gets a new one now and then). One asker at a time, as for
+// cards; after a miss nobody asks again for ten minutes. stored: only one that's already there.
+const nameKey = (info, year) => `${yearFolder(info)}/${year}.name${NAMING}.json`;
+const ASKING = new Set(); // (this worker's own askers: the cache's mark takes a moment to land)
+const keptNameKey = (info, year) => `names/v${NAMING}/${info.full.toLowerCase()}/${year}.json`;
+async function yearName(info, year, req, env, stored = false) {
+  const key = nameKey(info, year), here = () => env.CITIES.get(key).then(r => r?.json() ?? null);
+  const hit = await here();
+  if (hit || stored || !env.ANTHROPIC_API_KEY) return hit;
+  const busy = new Request(`https://name.busy/${key}`), mark = (what, s) => caches.default.put(busy, new Response(what, { headers: { 'cache-control': `max-age=${s}` } }));
+  const mine = !ASKING.has(key);
+  if (mine) ASKING.add(key);
+  try { return await askName(); } finally { if (mine) ASKING.delete(key); }
+  async function askName() {
+    const asking = await caches.default.match(busy).then(r => r?.text());
+    if (asking === 'missed') return null;
+    if (asking || !mine) {
+      for (let i = 0; i < 20; i++) { await sleep(1000); const done = await here(); if (done) return done; }
+      return null;
+    }
+    await mark('asking', 60);
+    let name = null;
+    try {
+      const city = await env.CITIES.get(cityKey(info)).then(r => r?.json()), told = city && briefOf(city, +year);
+      if (!told || told.v.commits < 5) return null; // (too little to go on)
+      const kept = await env.CITIES.get(keptNameKey(info, year)).then(r => r?.json() ?? null);
+      if (kept && stillGood(kept, told)) name = kept;
+      else {
+        const ip = req.headers.get('cf-connecting-ip') || 'unknown';
+        if (env.NAME_LIMIT && !(await env.NAME_LIMIT.limit({ key: ip })).success) { await caches.default.delete(busy); return null; }
+        const got = await nameYear(new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 20_000, maxRetries: 1 }), city, +year);
+        if (got.name) {
+          name = got.name;
+          await putJSON(env, keptNameKey(info, year), { ...name, kind: told.v.kind, at: Date.now() });
+        } else console.log('no name', info.full, year, got.why, JSON.stringify(got.tried));
+      }
+      if (name) await putJSON(env, key, name = { en: name.en, zh: name.zh, because: name.because });
+    } catch (err) { console.log('naming failed', info.full, year, String(err)); }
+    if (!name) await mark('missed', 600);
+    return name;
+  }
+}
+// /api/name/owner/repo?year=2024[&stored]: that, for the page. Like a card, only for a city that's been built
+async function name(owner, repo, req, env, ctx) {
+  const none = (status = 200) => json(status, null, { 'cache-control': 'no-store' });
+  const { searchParams } = new URL(req.url), year = searchParams.get('year') ?? '';
+  if (!NAME.test(owner) || !NAME.test(repo) || !YEAR.test(year)) return none(400);
+  try {
+    const info = await lookup(owner, repo, env, ctx);
+    if (info.missing || info.private || !(await summary(env, info))?.years?.includes(+year)) return none(404);
+    const named = await yearName(info, year, req, env, searchParams.has('stored'));
+    return named ? json(200, named, { 'cache-control': 'public, max-age=3600' }) : none();
+  } catch { return none(502); }
 }
 // "login/id" for a person's GitHub account, from the account that made a commit of theirs: the page
 // draws their avatar from it (it can't ask GitHub itself in the headless browser: no token there)
@@ -379,6 +442,8 @@ export default {
     if (m) return city(decodeURIComponent(m[1]), decodeURIComponent(m[2]), req, env, ctx);
     const c = /^\/api\/card\/([^/]+)\/([^/]+?)\.png$/.exec(url.pathname);
     if (c) return card(decodeURIComponent(c[1]), decodeURIComponent(c[2]), req, env, ctx);
+    const n = /^\/api\/name\/([^/]+)\/([^/]+)\/?$/.exec(url.pathname);
+    if (n) return name(decodeURIComponent(n[1]), decodeURIComponent(n[2]), req, env, ctx);
     const b = /^\/([^/]+)\/([^/]+)\/badge\.svg$/.exec(url.pathname);
     if (b) return badge(decodeURIComponent(b[1]), decodeURIComponent(b[2]), url, env, ctx);
     if (url.pathname.startsWith('/api/')) return json(404, { error: 'no such endpoint' });

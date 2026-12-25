@@ -257,8 +257,9 @@ export function buildStudio(ctx) {
     renderer.shadowMap.autoUpdate = false;
     let shadowsAt = NaN;
     scene.onBeforeRender = () => {
-      if (shared.uTimeline.value === shadowsAt) return;
-      shadowsAt = shared.uTimeline.value;
+      const at = shared.uTimeline.value + shared.uMoved.value; // (uMoved: goes up as the year in review raises a building)
+      if (at === shadowsAt) return;
+      shadowsAt = at;
       renderer.shadowMap.needsUpdate = true;
     };
     const sun = new THREE.DirectionalLight(S.sun.color, S.sun.intensity);
@@ -522,8 +523,11 @@ export function buildStudio(ctx) {
   }
 
   return {
-    update: () => { traffic?.update(shared.uTime.value, shared.uTimeline.value, roadY); cityMesh?.userData.syncState(); },
+    update: () => { traffic?.update(shared.uTime.value - shared.uIdle.value, shared.uTimeline.value, roadY); cityMesh?.userData.syncState(); },
     traffic,
+    works: list => cityMesh?.userData.setWork(list),
+    moves: list => cityMesh?.userData.setMoves(list),
+    raise: rise => { if (cityMesh) cityMesh.userData.rise = rise; }, // (see architecture.js's syncState)
     get meshBytes() { return cityMesh?.userData.bytes || 0; },
     style: S,
     heights: tall, // (of what's drawn)

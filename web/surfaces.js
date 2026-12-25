@@ -65,6 +65,11 @@ const FACADE = /* glsl */`
     float mull = max(step(g.x, 0.2), step(g.y, 0.17));
     col = mix(col, col * 1.4 + vec3(0.1, 0.12, 0.14), band * 0.55);
     col = mix(col, col * 0.55, mull * sFade(m));
+    // by night, where someone's up (vUp), most of the panes have a light on, some brighter than others
+    if (vUp > 0.5 && abs(sN.y) < 0.5) {
+      vec2 id = floor(m);
+      lampOn = step(sHash(id + 5.3), 0.75) * (1.0 - mull * sFade(m)) * (0.7 + 0.3 * step(0.4, sHash(id + 31.7)));
+    }
   } else if (abs(vSurfPart - 1.0) < 0.5) {
     if (sN.y < 0.97 && sN.y > 0.15) {
       // pitched roof: rows of overlapping tiles
@@ -81,6 +86,29 @@ const FACADE = /* glsl */`
       col = mix(col, col * 0.84, step(0.85, sHash(floor(vSurfWP.xz / P(2.0)))));
     }
   }
+  // Work on the building (the year in review's, on the last page of a year of renovation): scaffolding goes
+  // up it and a tarpaulin over the roof (all there is to see of a low house), they stay a while, and it all
+  // comes off from the top, leaving the wall in fresh paint.
+  // vWork.x: how far on (0..1), vWork.y: how high the building is
+  if (vWork.x > 0.0) {
+    float stage = vWork.y * (vWork.x < 0.2 ? vWork.x / 0.2 : vWork.x < 0.72 ? 1.0 : 1.0 - (vWork.x - 0.72) / 0.28) * 1.02;
+    if (abs(sN.y) >= 0.35) {
+      if (vWork.x > 0.17 && vWork.x < 0.74 && vFoot > vWork.y * 0.5) {
+        vec2 t = fract(vSurfWP.xz / P(9.0));
+        col = min(t.x, t.y) < 0.12 ? vec3(0.85, 0.40, 0.06) : vec3(0.80, 0.77, 0.66);
+      }
+    } else if (vWork.x > 0.72 && vFoot > stage) {
+      float l = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(l), col, 1.25) * 1.22 + 0.03;
+    } else if (vFoot <= stage && vWork.x < 0.995) {
+      vec2 g = fract(vec2(sFacade(vSurfWP, sN).x, vFoot) / vec2(P(7.0), P(6.0)));
+      col = mix(col, vec3(0.045, 0.04, 0.06), 0.6);          // (in its shade)
+      if (g.x < 0.16) col = vec3(0.90, 0.55, 0.09);          // poles
+      if (g.y < 0.19) col = vec3(0.85, 0.26, 0.05);          // planks
+    }
+  }
+  // (and light falls out of the door: a tent has no windows, but it glows at the foot)
+  if (vUp > 0.5 && lampOn == 0.0 && abs(sN.y) < 0.5 && vFoot < P(8.0)) lampOn = 0.35;
   diffuseColor.rgb = col;
 `;
 
@@ -157,7 +185,13 @@ function inject(material, { shared, withPart, fragment, key, uniforms = {}, decl
 }
 
 export function addFacadeDetail(material, opts) {
-  inject(material, { ...opts, withPart: true, fragment: FACADE, key: 'facade' });
+  inject(material, { ...opts, withPart: true, fragment: FACADE, key: 'facade', decl: '\nvarying float vUp, vFoot; varying vec2 vWork; float lampOn = 0.0;' });
+  // (how bright a light is goes to the pixel pass in the alpha, which nothing else uses: see pixel.js)
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (sh, r) => {
+    prev.call(material, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1.0 - lampOn;');
+  };
 }
 
 export function addGroundDetail(material, kind, opts) {
