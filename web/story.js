@@ -10,7 +10,7 @@ import { canvasPNG } from './png.js';
 import { gatheringOf, loadFaces } from './people.js';
 
 const HOLD = { opening: 3.6, people: 5.8 }, USUAL = 4; // how long a page stays, once it's there
-const TOP = 44, FOOT = 56; // the bars over the city, in pixels (as index.html has them)
+const TOP = 44, FOOT = 56, NEXT = 56; // the bars over the city, and on the last page the row over the lower one, in pixels (as index.html has them)
 const M = 36, PANEL = 384; // the panel, in its design's units (as card.js has the card's)
 const ARRIVE = 2.4, CHEER = 3.6; // the people: they've all set off by, and the cheer goes round at
 const BACK = 2.6; // the long quiet: when it's said that somebody came back
@@ -21,9 +21,10 @@ const ease = k => k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2, out = k => 1 
 // (the clock's own: it gets going, keeps one pace, and slows down again)
 const steady = (k, r = 0.2) => k < r ? k * k / (2 * r) / (1 - r) : k > 1 - r ? 1 - (1 - k) ** 2 / (2 * r) / (1 - r) : (k - r / 2) / (1 - r);
 
-// year: main.js's yearInfo; stage: its yearStage; capture: the city as a picture
-export function openStory({ year, capture, filename, stage }) {
-  const { pages } = year, calm = matchMedia('(prefers-reduced-motion: reduce)').matches, was = document.activeElement;
+// year: main.js's yearInfo; stage: its yearStage; capture: the city as a picture; closed: called once it's
+// over; next: where the review of the repo someone typed is, or null (none: nobody's asked for one)
+export function openStory({ year, capture, filename, stage, closed, next }) {
+  const { pages } = year, zh = year.lang === 'zh', calm = matchMedia('(prefers-reduced-motion: reduce)').matches, was = document.activeElement;
   const box = document.createElement('div');
   box.id = 'year-story'; box.tabIndex = -1;
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', `${year.year} in review`);
@@ -32,6 +33,7 @@ export function openStory({ year, capture, filename, stage }) {
     <canvas class="ys-lawn"></canvas>
     <div class="ys-panel" aria-hidden="true"><div class="ys-in"><p class="ys-head"></p><p class="ys-kick"></p><p class="ys-big"></p><div class="ys-track" hidden><div class="ys-months">${year.months.map((n, i) => `<div><i style="height:${n ? Math.max(6, n / Math.max(...year.months) * 100) : 0}%"></i><span>${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div><b></b></div><div class="ys-lines"></div></div></div>
     <button class="ys-go back" aria-label="Previous page"></button><button class="ys-go" aria-label="Next page"></button>
+    ${next ? `<form class="ys-next"><label for="ys-repo">${zh ? '你的仓库呢？' : 'and yours?'}</label><input id="ys-repo" placeholder="owner/repo" autocomplete="off" autocapitalize="off" spellcheck="false"><button>${zh ? '看回顾' : 'play it'}</button></form>` : ''}
     <div class="ys-foot"><div class="ys-shapes" role="group" aria-label="Shape of the image">${Object.keys(FORMATS).map(f => `<button data-f="${f}">${f}</button>`).join('')}</div>
       <button data-a="share" hidden>share…</button><button data-a="save">save image</button><button data-a="copy">copy image</button><button data-a="link">copy link</button></div>
     <div class="ys-say" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>`;
@@ -42,10 +44,12 @@ export function openStory({ year, capture, filename, stage }) {
   loadFaces(year.folk).catch(() => {}); // (they're a while off yet; whoever has no face by then has one drawn)
 
   // ---- what the window has room for
-  let wide, u, W, H, gather, words = null, wordsFor = 0;
+  // (foot: what the last page's words end above. Beside the city they're clear of whose is next; over it they aren't)
+  let wide, u, W, H, foot, gather, words = null, wordsFor = 0;
   function measure() {
     const rh = innerHeight - TOP - FOOT;
     wide = innerWidth / rh > 0.95;
+    foot = FOOT + (next && !wide ? NEXT : 0);
     u = wide ? Math.min(rh / 630, innerWidth / 900) : innerWidth / 1080;
     W = innerWidth / u; H = rh / u;
     // (standing up, the design's type is 1.7 times as big: see card.js)
@@ -59,8 +63,8 @@ export function openStory({ year, capture, filename, stage }) {
   }
   // the last page's words, drawn ahead
   function write() {
-    const rh = innerHeight - TOP - FOOT, mine = ++wordsFor;
-    yearWords(year, wide ? 'landscape' : 'story', W, H, u * Math.min(devicePixelRatio, 3)).then(w => {
+    const rh = innerHeight - TOP - foot, mine = ++wordsFor;
+    yearWords(year, wide ? 'landscape' : 'story', W, rh / u, u * Math.min(devicePixelRatio, 3)).then(w => {
       if (mine !== wordsFor || ended) return;
       const on = words?.canvas.classList.contains('on');
       words?.canvas.remove(); words = w;
@@ -70,12 +74,12 @@ export function openStory({ year, capture, filename, stage }) {
   }
   // the camera for a page: clear of the bars, the panel and the lawn (shares of the window)
   function shot(page) {
-    const rh = innerHeight - TOP - FOOT, foot = FOOT + (page.id === 'people' && gather ? gather.h : 0) + 16;
-    let bands = { top: (TOP + 14) / innerHeight, bottom: foot / innerHeight, left: 20 / innerWidth, right: 20 / innerWidth };
+    const rh = innerHeight - TOP - foot, below = FOOT + (page.id === 'people' && gather ? gather.h : page.id === 'verdict' && next ? NEXT : 0) + 16;
+    let bands = { top: (TOP + 14) / innerHeight, bottom: below / innerHeight, left: 20 / innerWidth, right: 20 / innerWidth };
     if (!wide) bands.top = (TOP + 430 * u) / innerHeight;
     else if (page.id === 'verdict') bands.left = (M * 2 + PANEL) * u / innerWidth;
     else bands.corner = { x: ((M + PANEL) * u + 24) / innerWidth, y: (TOP + (M + 280) * u + 12) / innerHeight };
-    if (page.id === 'verdict' && !wide && words) bands = { top: (TOP + words.bands.top * rh) / innerHeight, bottom: (FOOT + words.bands.bottom * rh) / innerHeight };
+    if (page.id === 'verdict' && !wide && words) bands = { top: (TOP + words.bands.top * rh) / innerHeight, bottom: (foot + words.bands.bottom * rh) / innerHeight };
     return stage.shot(page.view, bands);
   }
 
@@ -147,7 +151,7 @@ export function openStory({ year, capture, filename, stage }) {
     travel = calm ? 0 : first ? 2.6 : back ? 1.2 : days > 2 ? Math.min(6.4, 2.8 + days / 365 * 5) : Math.abs(Math.log(to.zoom / from.zoom)) < 0.01 ? 0.7 : 1.9; // (nowhere to go: straight to it)
     gain = first ? 0 : Math.min(0.8, 12 / (warp.n / Math.max(1, travel) || 1)); // (busier: each one dimmer)
     at = i; t = 0; done = {}; spun = 0;
-    if (page.id !== 'verdict') words?.canvas.classList.remove('on');
+    if (page.id !== 'verdict') { words?.canvas.classList.remove('on'); $('.ys-next')?.classList.remove('on'); }
     if (page.id !== 'top') stage.light(null);
     stage.finale(null);
     if (!page.view.snow) stage.snow(0);
@@ -212,6 +216,7 @@ export function openStory({ year, capture, filename, stage }) {
       words.canvas.classList.add('on');
       $('.ys-say').textContent = `${year.year}: ${inShort(year, year.lang)}.`;
     });
+    if (page.id === 'verdict') once('next', done.card && there >= (calm ? 0 : ASK + 1.6), () => $('.ys-next')?.classList.add('on'));
     panel.style.visibility = page.id === 'verdict' && done.card && !wide ? 'hidden' : 'visible';
     const whole = travel + (HOLD[page.id] ?? USUAL);
     bars.forEach((b, i) => { b.style.transform = `scaleX(${i < at ? 1 : i > at ? 0 : unit(t / whole)})`; });
@@ -222,22 +227,25 @@ export function openStory({ year, capture, filename, stage }) {
   function close() {
     ended = true; box.remove(); stage.end();
     removeEventListener('keydown', onKey, true); removeEventListener('resize', onResize);
-    was?.focus?.();
+    was?.focus?.(); closed?.();
   }
   // (while it's up its keys are its own, and the city behind it doesn't hear them)
   function onKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     e.stopPropagation();
-    if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowRight') go(at + 1);
+    if (e.key === 'Escape') return close();
+    if (e.target.matches?.('input') && e.key !== 'Tab') return; // (someone's typing)
+    if (e.key === 'ArrowRight') go(at + 1);
     else if (e.key === 'ArrowLeft') go(at - 1);
     else if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); setPaused(!paused); }
     else if (e.key === 'Tab') { // the focus stays inside
-      const all = [...box.querySelectorAll('button')].filter(b => b.offsetWidth && !b.disabled), i = all.indexOf(document.activeElement);
+      const all = [...box.querySelectorAll('button, input')].filter(b => b.offsetWidth && !b.disabled && getComputedStyle(b).visibility !== 'hidden'), i = all.indexOf(document.activeElement);
       if (e.shiftKey ? i <= 0 : i === all.length - 1) { e.preventDefault(); all.at(e.shiftKey ? -1 : 0).focus(); }
     }
   }
-  const onResize = () => { measure(); if (at >= 0) Object.assign(to, shot(pages[at])); };
+  // (a phone's keyboard coming up may make the window shorter: that's no reason to lay it all out again)
+  let across = innerWidth;
+  const onResize = () => { if (innerWidth === across && box.contains(document.activeElement) && document.activeElement.matches('input')) return; across = innerWidth; measure(); if (at >= 0) Object.assign(to, shot(pages[at])); };
   addEventListener('keydown', onKey, true); addEventListener('resize', onResize);
 
   // a tap turns the page; a finger or a button held down holds it
@@ -248,6 +256,12 @@ export function openStory({ year, capture, filename, stage }) {
     b.onclick = e => { if (e.detail === 0 || performance.now() - down < 400) go(at + d); };
   }
   $('[data-a=close]').onclick = close;
+  // whose city next: straight to its year
+  if (next) $('.ys-next').onsubmit = e => {
+    e.preventDefault();
+    const to = next($('.ys-next input').value);
+    if (to) location.href = to; else { flash($('.ys-next button'), 'owner/repo?'); $('.ys-next input').focus(); $('.ys-next input').select(); }
+  };
   $('[data-a=pause]').onclick = () => setPaused(!paused);
   const shapes = () => box.querySelectorAll('[data-f]').forEach(b => { b.classList.toggle('on', b.dataset.f === format); b.setAttribute('aria-pressed', b.dataset.f === format); });
   box.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => { format = b.dataset.f; shapes(); }; });

@@ -16,7 +16,7 @@ import { buildCranes, CRANES } from './cranes.js';
 import { PERF, HEAP, timed } from './perf.js';
 import { startWaiting } from './waiting.js';
 import { openShareDialog, drawCard } from './card.js';
-import { yearsOf, yearOf, pagesOf, defaultYear, called } from './year.js';
+import { yearsOf, yearOf, pagesOf, defaultYear, yearNow, called } from './year.js';
 import { crowdOf, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 import { canvasPNG } from './png.js';
 
@@ -41,6 +41,12 @@ const PIXEL = STYLE === 'pixel';
 const PIXEL_SIZE = Math.max(1, Math.round((+params.get('px') || 1) * 4) / 4); // one art pixel per screen pixel unless ?px= asks for chunkier (quarter steps)
 const ZOOM = +params.get('zoom') || 1;
 const route = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(location.pathname);
+// where the city of the repo someone typed is ("owner/repo", or a link to it on GitHub): its page, or
+// its year in review; null for anything else
+const pageOf = (typed, year) => {
+  const m = /(?:github\.com\/)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/.exec(typed.trim());
+  return m && `/${m[1]}/${m[2]}${year ? `?year=${yearNow()}` : ''}`;
+};
 const loadingEl = document.getElementById('loading');
 if (STYLE === 'pixel') document.body.classList.add('waiting');
 // a little building site to watch while the city is surveyed (a first visit can take a minute)
@@ -53,10 +59,12 @@ if (!route && !(resp.ok && isJSON)) {
   // no city here: the hosted site's front door
   loadingEl.style.display = 'none';
   document.getElementById('landing').style.display = 'grid';
+  const review = document.getElementById('go-year');
+  review.textContent = `${yearNow()} in review`;
   document.getElementById('go').onsubmit = e => {
     e.preventDefault();
-    const m = /(?:github\.com\/)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/.exec(document.getElementById('repo').value.trim());
-    if (m) location.href = `/${m[1]}/${m[2]}`;
+    const to = pageOf(document.getElementById('repo').value, e.submitter === review);
+    if (to) location.href = to; else document.getElementById('repo').focus();
   };
   await new Promise(() => {}); // nothing more to do on this page
 }
@@ -972,7 +980,15 @@ async function openYear() {
   const { year, capture, filename } = shareInfo();
   const { openStory } = await import('./story.js');
   if (document.getElementById('year-story')) return;
-  const story = openStory({ year, capture, filename, stage: yearStage() });
+  // the address is the review's while it's up, so copying it from there shares the year too
+  const was = location.href, here = new URL(was);
+  for (const k of ['by', 'most']) here.searchParams.delete(k);
+  here.searchParams.set('year', YEAR);
+  history.replaceState(history.state, '', here);
+  const story = openStory({ year, capture, filename, stage: yearStage(),
+    closed: () => history.replaceState(history.state, '', was),
+    // (only where any repo can be asked for: a city scanned here is the only one its server has)
+    next: route && (typed => { const to = pageOf(typed, true); return to && to + (params.has('lang') ? `&lang=${LANG}` : ''); }) });
   // (its name is on the last page, so it has the length of the telling to get here)
   naming().then(() => { yearPreview(); if (given) { Object.assign(year, called(year, given)); story.renamed(); } });
 }

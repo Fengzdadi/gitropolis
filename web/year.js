@@ -11,10 +11,11 @@ const pct = x => `${Math.max(1, Math.round(x * 100))}%`;
 // the years there's something to say about, oldest first (none for a city scanned before years were counted)
 export const yearsOf = data => Object.keys(data.years || {}).map(Number).filter(y => data.years[y].n > 0).sort((a, b) => a - b);
 
-// the year someone asking now means: this one, or in January and February the one just over. A repo
-// that had no commits then gets the last year before it that had some
+// the year someone asking now means: this one, or in January and February the one just over
+export const yearNow = (now = new Date()) => now.getFullYear() - (now.getMonth() < 2 ? 1 : 0);
+// (a repo that had no commits then gets the last year before it that had some)
 export function defaultYear(data, now = new Date()) {
-  const y = now.getFullYear() - (now.getMonth() < 2 ? 1 : 0), all = yearsOf(data);
+  const y = yearNow(now), all = yearsOf(data);
   return all.filter(x => x <= y).at(-1) ?? all[0] ?? null;
 }
 
