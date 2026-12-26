@@ -491,7 +491,8 @@ const studio = NEON ? null : timed('studio (all)', () => buildStudio({ name: STY
   shared, heat, focusAttr, glowAttr, inDeg, hub, t01, layout, chip, wall }));
 if (studio) {
   document.body.classList.add('studio', `style-${STYLE}`);
-  if (studio.style.uiFont) document.body.style.setProperty('--ui-font', studio.style.uiFont);
+  // (the page's words, in the pixel font's sharp cut: see index.html)
+  if (studio.style.uiFont) document.body.style.setProperty('--ui-font', `${PIXEL ? "'Gitropolis Pixel', " : ''}${studio.style.uiFont}`);
   document.body.style.setProperty('--ink', studio.style.ink);
   document.body.style.setProperty('--ink-soft', studio.style.inkSoft);
   document.body.style.setProperty('--paper', studio.style.background);
@@ -904,10 +905,13 @@ function layoutTrack() {
   let d = short ? new Date(first.getFullYear(), first.getMonth() + 1, 1) : new Date(first.getFullYear() + 1, 0, 1), lastX = -1e9;
   while (d.getTime() / 1000 < data.end) {
     const x = (d.getTime() / 1000 - data.start) / span * w;
-    if (x - lastX > (short ? 34 : 40) && x > 12 && x < w - 12) {
+    if (x - lastX > (short ? 34 : 40)) {
       const el = document.createElement('span');
       el.textContent = short ? d.toLocaleString('en', { month: 'short' }) : String(d.getFullYear());
-      el.style.left = `${x}px`; years.append(el); lastX = x;
+      el.style.left = `${x}px`; years.append(el);
+      // (one that would stick out at either end runs under the buttons there: left out)
+      const half = el.offsetWidth / 2;
+      if (x < half || x > w - half) el.remove(); else lastX = x;
     }
     d = short ? new Date(d.getFullYear(), d.getMonth() + 1, 1) : new Date(d.getFullYear() + 1, 0, 1);
   }
@@ -947,6 +951,18 @@ addEventListener('keydown', e => {
 });
 addEventListener('resize', layoutTrack);
 layoutTrack();
+document.fonts.ready.then(layoutTrack); // (how wide its dates are)
+
+// The links stand beside the timeline while there's room for them, and under the date when there isn't.
+// How many there are and how wide depends on the page (the hosted site has more, a city with a year in
+// review one more yet), so they're measured. (On a phone they've a place of their own: see index.html.)
+const links = $('#links');
+function placeLinks() {
+  const room = innerWidth - $('#bar').getBoundingClientRect().right - 18, need = links.offsetWidth;
+  document.body.classList.toggle('links-up', innerWidth > 560 && need + 20 > room);
+}
+addEventListener('resize', placeLinks);
+new ResizeObserver(placeLinks).observe(links);
 
 // ---- links: the repo itself on GitHub (on the hosted site), sharing, the way home, gitropolis itself
 if (route) {
@@ -989,6 +1005,8 @@ async function openYear() {
     closed: () => history.replaceState(history.state, '', was),
     // (only where any repo can be asked for: a city scanned here is the only one its server has)
     next: route && (typed => { const to = pageOf(typed, true); return to && to + (params.has('lang') ? `&lang=${LANG}` : ''); }) });
+  // (and so do the logins the site found: more of the people come with a face of their own)
+  logins.then(() => { for (const p of year.folk) p.login ??= known.get(authors.indexOf(p.name))?.login; return loadFaces(year.folk); });
   // (its name is on the last page, so it has the length of the telling to get here)
   naming().then(() => { yearPreview(); if (given) { Object.assign(year, called(year, given)); story.renamed(); } });
 }
@@ -1769,12 +1787,20 @@ function whereOf(k) {
 const initialOf = k => (authors[k].match(/[\p{L}\p{N}]/u)?.[0] ?? '?').toUpperCase();
 
 // Faces: a GitHub avatar, linking to their profile, for an author GitHub knows; otherwise their initial.
-// A login comes from the scan (a no-reply email names it) or from GitHub, asked once which account made
-// a commit of theirs (and remembered: GitHub lets a visitor ask 60 times an hour)
+// A login comes from the scan (a no-reply email names it), from the hosted site, or from GitHub, asked
+// once which account made a commit of theirs (and remembered: GitHub lets a visitor ask 60 times an hour)
 const GH = data.github || (route && `${route[1]}/${route[2]}`);
 const known = new Map(); // author -> { login, img } | null, once settled
 const asking = new Map();
 let ghTired = false; // GitHub said no more for now
+// On the hosted site everyone's login comes at once, from the site (it has GitHub's answers for this
+// city: the Worker's faces()), and GitHub is only asked about someone it couldn't say anything of
+const avatarOf = login => `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=64`;
+let told = !route || params.has('card') || !faces.some(f => f && !f.u);
+const logins = told ? Promise.resolve() : fetch(`/api/faces/${route[1]}/${route[2]}`).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(got => {
+  faces.forEach((f, k) => { if (f && !f.u && f.c in got) known.set(k, got[f.c] && { login: got[f.c], img: avatarOf(got[f.c]) }); });
+  told = true;
+});
 // (ask: false never asks GitHub, only says what's known already)
 function whoIs(k, ask = true) {
   if (known.has(k)) return Promise.resolve(known.get(k));
@@ -1786,7 +1812,8 @@ function whoIs(k, ask = true) {
     const m = authors[k] === params.get('by') && /^([A-Za-z0-9-]{1,39})\/(\d{1,12})$/.exec(params.get('face') || '');
     return Promise.resolve(settle(m ? { login: m[1], img: `https://avatars.githubusercontent.com/u/${m[2]}?v=4&s=64` } : null));
   }
-  if (f?.u) return Promise.resolve(settle({ login: f.u, img: `https://avatars.githubusercontent.com/${encodeURIComponent(f.u)}?s=64` }));
+  if (f?.u) return Promise.resolve(settle({ login: f.u, img: avatarOf(f.u) }));
+  if (!told) return logins.then(() => whoIs(k, ask));
   if (REC || !GH || !f?.c || ghTired) return Promise.resolve(null);
   const key = `gitropolis.face:${GH}:${f.c}`;
   try { const v = localStorage.getItem(key); if (v !== null) return Promise.resolve(settle(v ? JSON.parse(v) : null)); } catch {}
@@ -1946,7 +1973,7 @@ async function record() {
   await Promise.race([
     (async () => {
       if (sheet && !sheet.dataset.done) await new Promise(r => { sheet.addEventListener('load', r); sheet.addEventListener('error', r); });
-      if (PIXEL) await Promise.all([400, 600].map(w => document.fonts.load(`${w} 20px 'Pixelify Sans'`, 'a57'))); // (its 5 and 7 are a face of their own: see index.html)
+      if (PIXEL) await Promise.all([400, 600].map(w => document.fonts.load(`${w} 20px 'Pixelify Sans'`, 'a57'))); // (its 2, 5 and 7 are a face of their own: see index.html)
       await document.fonts.ready;
     })(),
     new Promise(r => setTimeout(r, 5000)),

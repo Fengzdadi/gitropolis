@@ -305,6 +305,44 @@ async function faceOf(info, commit, env) {
   return a?.login && Number.isInteger(a.id) ? `${a.login}/${a.id}` : null;
 }
 
+// /api/faces/owner/repo: the GitHub login of everyone who built the city, by the commit of theirs it
+// has: { "0123456789ab": "login" | null (GitHub knows no account for it) }. The scan only knows a login
+// when an email gives it away, and a visitor's own browser may ask GitHub 60 times an hour, which one
+// city's list of builders can use up. So the site asks, a hundred commits to a request, and keeps the
+// answer beside the city. (At most FACES of them, those who built the most.)
+const FACES = 1000;
+const facesKey = info => `meta/v${SCANNER}/${info.full.toLowerCase()}/${info.sha}.faces.json`;
+async function faces(owner, repo, env, ctx) {
+  const none = status => json(status, {}, { 'cache-control': 'no-store' });
+  const headers = { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' };
+  if (!NAME.test(owner) || !NAME.test(repo)) return none(400);
+  try {
+    const info = await lookup(owner, repo, env, ctx);
+    if (info.missing || info.private) return none(404);
+    const hit = await env.CITIES.get(facesKey(info));
+    if (hit) return new Response(hit.body, { headers });
+    if (!env.GITHUB_TOKEN) return none(404);
+    let known = await people(env, info);
+    // (a city just scanned is on the visitor's screen a moment before it's in R2)
+    for (let i = 0; !known && i < 4; i++) { await sleep(1000); known = await people(env, info); }
+    if (!known) return none(404);
+    const commits = known.commits.slice(0, FACES).filter(c => /^[0-9a-f]{7,64}$/.test(c ?? '')), parts = [];
+    for (let i = 0; i < commits.length; i += 100) parts.push(commits.slice(i, i + 100));
+    const logins = Object.assign({}, ...await Promise.all(parts.map(part => loginsOf(info, part, env))));
+    ctx.waitUntil(putJSON(env, facesKey(info), logins));
+    return new Response(JSON.stringify(logins), { headers });
+  } catch (err) { console.log('faces failed', owner, repo, String(err)); return none(502); }
+}
+async function loginsOf(info, commits, env) {
+  const [o, n] = info.full.split('/');
+  const query = `query($o:String!,$n:String!){repository(owner:$o,name:$n){${commits.map((c, k) => `c${k}:object(expression:"${c}"){...on Commit{author{user{login}}}}`).join('')}}}`;
+  const r = await fetch('https://api.github.com/graphql', { method: 'POST', body: JSON.stringify({ query, variables: { o, n } }), signal: AbortSignal.timeout(15_000),
+    headers: { 'user-agent': 'gitropolis', 'content-type': 'application/json', authorization: `Bearer ${env.GITHUB_TOKEN}` } });
+  const got = r.ok ? (await r.json()).data?.repository : null;
+  if (!got) throw new Error(`GitHub answered ${r.status}`);
+  return Object.fromEntries(commits.map((c, k) => [c, got[`c${k}`]?.author?.user?.login ?? null]));
+}
+
 // what a badge needs to know about a built city, kept beside it (a city file can run to megabytes),
 // and again as the repo's latest (see prune), which a badge can read without asking GitHub for the head commit
 const summaryKey = info => `meta/v${SCANNER}/${info.full.toLowerCase()}/${info.sha}.json`;
@@ -337,10 +375,10 @@ async function prune(env, info, summary) {
   await putJSON(env, latestKey(info.full), { ...summary, commits: keep });
   for (const { sha } of commits.filter(c => !keep.includes(c))) await forget(env, { full: info.full, sha });
 }
-// one commit's objects: its city, summary and people, its card (and the card from before the last
+// one commit's objects: its city, summary, people and their logins, its card (and the card from before the last
 // look change, which stands in for it), and every person's card under it
 async function forget(env, info) {
-  const keys = [cityKey(info), summaryKey(info), peopleKey(info), cardKey(info), cardKey(info, CARD - 1)];
+  const keys = [cityKey(info), summaryKey(info), peopleKey(info), facesKey(info), cardKey(info), cardKey(info, CARD - 1)];
   for (const v of [CARD, CARD - 1]) {
     const prefix = `cards/v${SCANNER}.${v}/${info.full.toLowerCase()}/${info.sha}/`;
     for (let cursor, page; !page || page.truncated; cursor = page.cursor) {
@@ -445,6 +483,8 @@ export default {
     if (c) return card(decodeURIComponent(c[1]), decodeURIComponent(c[2]), req, env, ctx);
     const n = /^\/api\/name\/([^/]+)\/([^/]+)\/?$/.exec(url.pathname);
     if (n) return name(decodeURIComponent(n[1]), decodeURIComponent(n[2]), req, env, ctx);
+    const f = /^\/api\/faces\/([^/]+)\/([^/]+)\/?$/.exec(url.pathname);
+    if (f) return faces(decodeURIComponent(f[1]), decodeURIComponent(f[2]), env, ctx);
     const b = /^\/([^/]+)\/([^/]+)\/badge\.svg$/.exec(url.pathname);
     if (b) return badge(decodeURIComponent(b[1]), decodeURIComponent(b[2]), url, env, ctx);
     if (url.pathname.startsWith('/api/')) return json(404, { error: 'no such endpoint' });
