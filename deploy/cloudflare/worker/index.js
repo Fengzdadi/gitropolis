@@ -129,7 +129,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function renderCard(info, origin, env, who = null) {
   let browser;
   try {
-    browser = await puppeteer.launch(env.BROWSER);
+    // (lab: the ordinary browsers have no WebGL since Chrome 159, not even in software, and a city can't be drawn without)
+    browser = await puppeteer.launch(env.BROWSER, { lab: true });
     const page = await browser.newPage();
     const q = new URLSearchParams({ card: 'og', ...(who?.year && { year: who.year }), ...(who?.by && { by: who.by, ...(who.most && { most: '1' }), ...(who.face && { face: who.face }) }) });
     await page.goto(new URL(`/${info.full}?${q}`, origin).toString(), { waitUntil: 'domcontentloaded', timeout: 30_000 });
