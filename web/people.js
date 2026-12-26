@@ -325,7 +325,8 @@ function standing(n, span, maxH, maxS) {
   }
   return best;
 }
-export function gatheringOf(crowd, w, maxH, maxS) {
+// hail: those of them who wave as they stand (a Set), if any do.
+export function gatheringOf(crowd, w, maxH, maxS, hail = null) {
   const dot = Math.max(1, Math.round(maxS / 15)); // (a digit's pixel: the years are about a third the height of the biggest figure)
   const left = MX + (YEAR_W + 2) * dot, span = w - left - MX; // (the years have the left edge to themselves)
   const plan = standing(crowd.length, span, maxH, maxS), h = Math.min(maxH, plan.h);
@@ -376,7 +377,7 @@ export function gatheringOf(crowd, w, maxH, maxS) {
       const shown = Math.min(n, slots.length), now = plan.rows[slots[Math.max(0, shown - 1)]?.r];
       // the lawn comes up to the back row, and makes room for the next when this one is three quarters
       // full (never jumping, once it's there)
-      const back = dt && now ? plan.rows[slots[Math.min(slots.length - 1, shown - 1 + (now.n >> 2))].r] : now;
+      const back = dt && now ? plan.rows[slots[Math.max(0, Math.min(slots.length - 1, shown - 1 + (now.n >> 2)))].r] : now;
       const want = Math.min(h, back ? KERB + HEAD + back.lift + back.f.h : KERB + HEAD);
       rise = !dt || !rise || want < rise ? want : Math.min(want, rise + Math.max(0.5, (want - rise) * Math.min(1, dt * 5)));
       const top = h - Math.round(rise);
@@ -403,7 +404,7 @@ export function gatheringOf(crowd, w, maxH, maxS) {
         if (age >= walk) {
           const hop = cheer >= 0 ? (cheer - x / w * 0.5) / 0.3 : -1;
           drawFigure(g, crowd[i], f, x, foot - (hop > 0 && hop < 1 ? Math.round(Math.sin(hop * Math.PI) * Math.max(1, f.h * 0.2)) : 0),
-            age < walk + 0.15, cheer >= 0 ? 2 : age < walk + 0.7 ? 1 : 0);
+            age < walk + 0.15, cheer >= 0 ? 2 : age < walk + 0.7 || hail?.has(crowd[i]) ? 1 : 0);
           continue;
         }
         // on their way in: slowing as they reach their place, a bounce in their step

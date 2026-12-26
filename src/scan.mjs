@@ -446,7 +446,7 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
   let boundary; // the oldest commit read
   const face = new Map(); // author -> { c: their latest commit, u: their GitHub login (when their email gives it), n: their commits, t: [first, last] }
   const graph = new Map(), heirs = new Map(), pulls = []; // (what pulledFrom reads)
-  const annual = new Map(); // year -> { n: its commits, m: them by month, who: everyone who made one, on: file record -> its commits }
+  const annual = new Map(); // year -> { n: its commits, m: them by month, who: everyone who made one, on: file record -> its commits, d: day -> its commits, and what habitsOf reads }
   const mails = new Map(); // author -> email -> their latest commit under it (what askedOf reads)
   const history = new Promise((resolve, reject) => {
     // quotePath=false: non-ASCII names (中文.md, café.js) come back as raw UTF-8, matching ls-files
@@ -457,25 +457,49 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
     // which any git does without reading it; the rest is left to pairMoves. (GIT_NO_LAZY_FETCH only makes
     // sure: with it and plain -M, git stops at the first blob that isn't here.)
     const proc = spawn('git', ['-C', root, '-c', 'core.quotePath=false', '-c', `diff.renameLimit=${RENAME_LIMIT}`, 'log', `--max-count=${maxCommits}`, '--raw', '--no-abbrev',
-      '--format=@@%ct%x1f%H%x1f%aE%x1f%aN%x1f%P%x1f%s', partial ? '-M100%' : '-M', '--reverse'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
+      '--format=@@%ct%x1f%H%x1f%aE%x1f%aN%x1f%P%x1f%aI%x1f%s', partial ? '-M100%' : '-M', '--reverse'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } });
     const rl = readline.createInterface({ input: proc.stdout });
     let cur = null, yr, added = [], deleted = [];
     rl.on('line', line => {
       if (line.startsWith('@@')) {
-        // "@@<time>␟<hash>␟<email>␟<author>␟<parents>␟<subject>" (%aN, %aE: as .mailmap gives them, so one
+        // "@@<time>␟<hash>␟<email>␟<author>␟<parents>␟<written, by its author's clock>␟<subject>" (%aN, %aE: as .mailmap gives them, so one
         // person's two emails are one builder). The email is only read for a GitHub login; it never leaves
-        // the scan. Nor does the subject, read for the login a pull request came from.
-        const [t, hash, email, a, parents, subject] = line.slice(2).split('\x1f');
+        // the scan. Of the subjects, only each year's first and last do
+        // (habitsOf); a pull request's is read for the login it came from.
+        const [t, hash, email, a, parents, wrote, subject = ''] = line.slice(2).split('\x1f');
         const [up, side, more] = parents ? parents.split(' ') : [];
-        if (cur) pairMoves(added, deleted);
+        if (cur) { pairMoves(added, deleted, yr); together(yr, cur); }
         else boundary = hash;
         cur = { t: parseInt(t), a: a || undefined, f: [] }; // (a commit can have no name on it)
         // (years are UTC's, so a repo's are the same wherever it's scanned. A merge is somebody at work,
         // but not a change of its own: it isn't counted as one, as stats.commits doesn't)
         const day = new Date(cur.t * 1000), y = day.getUTCFullYear();
-        if (!annual.has(y)) annual.set(y, { n: 0, m: new Array(12).fill(0), who: new Set(), on: new Map() });
+        if (!annual.has(y)) annual.set(y, { n: 0, m: new Array(12).fill(0), who: new Set(), on: new Map(), d: new Map(), busy: new Set(), awake: new Set(), by: new Map(), clock: [0, 0, 0], said: [], words: [0, 0, 0, 0], pairs: new Map(), hours: new Array(24).fill(0), week: new Array(7).fill(0), eve: [0, 0], moved: new Map() });
         yr = annual.get(y);
-        if (!side) { yr.n++; yr.m[day.getUTCMonth()]++; }
+        const d = Math.floor(cur.t / DAY) * DAY, bot = /\[bot\]$/i.test(a);
+        yr.awake.add(d);
+        if (!bot) yr.busy.add(d);
+        if (!side && !bot) {
+          if (cur.a) yr.by.set(cur.a, (yr.by.get(cur.a) || 0) + 1);
+          if (subject.trim()) yr.said = [yr.said[0] ?? subject, subject];
+          const says = subject.replace(/\s*\(#\d+\)$/, '').trim();
+          WORDS.forEach((w, i) => { if (w.test(says)) yr.words[i]++; });
+          const hour = new Date(wrote).getUTCHours();
+          if (hour >= 0) yr.hours[hour]++;
+          // (a clock at +0000 is seldom somebody's own: a server's, or a history brought over from Subversion)
+          if (/[+-]\d\d:?\d\d$/.test(wrote) && !/[+-]00:?00$/.test(wrote)) {
+            yr.clock[2]++;
+            if (+wrote.slice(11, 13) < 6) yr.clock[0]++;
+            const wday = new Date(`${wrote.slice(0, 10)}T00:00:00Z`).getUTCDay(), date = wrote.slice(0, 10);
+            if (wday % 6 === 0) yr.clock[1]++;
+            yr.week[wday]++;
+            if (date === `${y}-01-01`) yr.eve[0]++;
+            if (date === `${y}-12-31`) yr.eve[1]++;
+          }
+        }
+        if (!side) {
+          yr.n++; yr.m[day.getUTCMonth()]++; yr.d.set(d, (yr.d.get(d) || 0) + 1);
+        }
         if (cur.a) yr.who.add(cur.a);
         if (cur.a) {
           const fc = face.get(cur.a) ?? { n: 0, t: [cur.t, cur.t] };
@@ -502,7 +526,7 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
       const from = unquote(parts[0]), to = st[0] === 'R' ? unquote(parts[1]) : from;
       const arrives = st[0] === 'A' || st[0] === 'R';
       let h = alias.get(from);
-      if (from !== to) { alias.delete(from); }
+      if (from !== to) { alias.delete(from); if (h) moves(yr, h, from, to); }
       // a path whose file was deleted: one added there is the same file, back. One edited there was edited
       // on another branch than the one that deleted it (the walk is one line through a history of
       // branches), and stays deleted.
@@ -523,7 +547,7 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
       if (st[0] !== 'D') yr.on.set(h, (yr.on.get(h) || 0) + 1);
     });
     proc.on('error', reject);
-    proc.on('close', () => { if (cur) pairMoves(added, deleted); resolve(); });
+    proc.on('close', () => { if (cur) { pairMoves(added, deleted, yr); together(yr, cur); } resolve(); });
   });
   // git pairs a moved file with its old path only when enough of it stayed the same. A file deleted and
   // one added in the same commit are also the same file when they have the same folder and stem (a
@@ -534,13 +558,14 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
   // the same name in different folders are two files: one example app's register.html going as another's
   // arrives. Either way they're in the same language (results.py giving way to results.csv is new data).
   // (In a partial clone git never compares them, whatever the commit's size: see -M100% above.)
-  function pairMoves(added, deleted) {
+  function pairMoves(added, deleted, yr) {
     if (!added.length || !deleted.length) return;
     const gaveUp = partial || added.length * deleted.length > RENAME_LIMIT * RENAME_LIMIT;
     for (const [to, from] of sameFiles(added, deleted, gaveUp ? MOVE_KEYS : [byStem])) {
       // the commit already counts as touching the old file (its deletion); the record made for the
       // new one is dropped, so its touch isn't counted twice
       const h = dead.get(from);
+      moves(yr, h, from, to);
       dead.delete(from); delete h.died;
       alias.set(to, h);
     }
@@ -709,12 +734,15 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
     // each year with a commit in it: how many commits (merges aside), by month, and who made one, by
     // place in people (w); how many of the buildings that stood when it began were worked on (o), and
     // the file with the most commits (top: a source file when there is one, or it's always the lockfile
-    // or the changelog), those since deleted too. part: the commits read begin somewhere in it, so it had more
-    years: Object.fromEntries([...annual].sort((x, y) => x[0] - y[0]).map(([y, { n, m, who, on }], i) => {
+    // or the changelog), those since deleted too; the day with the most commits, and how many. part: the commits read begin somewhere
+    // in it, so it had more. The rest: habitsOf
+    years: Object.fromEntries([...annual].sort((x, y) => x[0] - y[0]).map(([y, { n, m, who, on, d, ...rest }], i) => {
+      const [day] = [...d].sort((x, y) => y[1] - x[1] || x[0] - y[0]);
       const from = Date.UTC(y, 0, 1) / 1000, built = [...on].flatMap(([h, k]) => { const f = files[recIdx.get(h)] ?? went.get(h); return f ? [[f, k]] : []; });
       const [top] = built.sort(([f, k], [g, l]) => NONCODE.has(f.lang) - NONCODE.has(g.lang) || l - k || (f.p < g.p ? -1 : 1));
       return [y, { n, m, w: [...who].map(a => place.get(a)).sort((p, q) => p - q), o: built.filter(([f]) => f.born < from).length,
-        ...(top && { top: [top[0].p, top[1]] }), ...(truncated && !i && { part: true }) }];
+        ...(top && { top: [top[0].p, top[1]] }), ...(day && { day }), ...(truncated && !i && { part: true }),
+        ...habitsOf(rest, from, place, h => files[recIdx.get(h)] ?? went.get(h), files, gone) }];
     })),
     ...(github && { github }),
     // files deleted along the way (none of them is in commits: those name the files above)
@@ -725,6 +753,75 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
   };
   city.identity = classify(city);
   return city;
+}
+
+// a file went to another folder: kept with the one it was in when the year began
+function moves(yr, h, from, to) {
+  const dir = path.posix.dirname(from);
+  if (dir !== path.posix.dirname(to) && !yr.moved.has(h)) yr.moved.set(h, dir);
+}
+
+// Two files changed in the same commit, over and over, belong together. (Counted for a commit of up to 8
+// files: one that sweeps across the repo says nothing about any two of them.)
+let ids = 0;
+const WORDS = [/\b(fix(e[sd])?|bugfix|hotfix)\b/i, /^revert\b/i, /\btypos?\b/i, // (what a commit says it does,
+  // and one that hardly says: a word or two. Not in a script that writes without spaces)
+  /^(?!.*[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}])(?=.{1,20}$)\S+( \S+)?$/u];
+function together(yr, { f }) {
+  const on = [...new Set(f)].filter(h => h.died === undefined);
+  if (on.length < 2 || on.length > 8) return;
+  for (const h of on) h.id ??= ++ids;
+  on.sort((a, b) => a.id - b.id);
+  on.forEach((a, i) => { for (const b of on.slice(i + 1)) { const k = `${a.id} ${b.id}`, p = yr.pairs.get(k); if (p) p[2]++; else yr.pairs.set(k, [a, b, 1]); } });
+}
+// How a year was worked, which is what sets one repo's apart from another's (web/year.js tells it):
+// run, the most days on end with a commit, as [the first of them, how many]; gap, the longest without any
+// between two that had one, the same way; clock, commits made between midnight and six, and at weekends,
+// by their authors' own clocks, out of how many whose clock is known; by, who made the most (their place
+// in people) and how many; pair, the two source files changed together most, and how many times; words, how
+// many say they fix something, take something back, mend a typo, or say next to nothing; said, the
+// subjects of its first commit and its last; round, in how many of a day's 24 hours somebody committed, how
+// many commits came in the six quietest on end, and out of how many (by one clock, UTC's: it's the world
+// that's going round); week, commits by weekday from Sunday, and eve, those on 1 January and on 31
+// December, by the authors' own clocks; moved, how many files there when it began went to another folder, and
+// when that's much of the place, went, which they are: [the folder they were in, their places in files, on into
+// gone, …]. Bots are left out of it, but for gap: a day one of them
+// was at work wasn't a day without a commit.
+function habitsOf({ busy, awake, by, clock, said, words, pairs, hours, week, eve, moved }, start, place, building, files, gone) {
+  let run = null, gap = null, from = 0, last = 0;
+  for (const d of [...busy].sort((x, y) => x - y)) {
+    if (d !== last + DAY) from = d;
+    last = d;
+    const n = (d - from) / DAY + 1;
+    if (!run || n > run[1]) run = [from, n];
+  }
+  last = 0;
+  for (const d of [...awake].sort((x, y) => x - y)) {
+    const n = (d - last) / DAY - 1;
+    if (last && n > (gap?.[1] ?? 0)) gap = [last + DAY, n];
+    last = d;
+  }
+  const [top] = [...by].sort((x, y) => y[1] - x[1]), all = hours.reduce((s, k) => s + k, 0);
+  const home = new Map([...moved].map(([h, dir]) => [building(h), dir]).filter(([f]) => f && f.born < start)), shifted = home.size;
+  // (who came from where, only when so much of the place moved that it's worth showing: see year.js)
+  let went = null;
+  if (shifted >= 10 && shifted >= 0.4 * [...files, ...gone].filter(f => f.born < start && !(f.died < start)).length) {
+    const dirs = new Map();
+    [...files, ...gone].forEach((f, i) => { const dir = home.get(f); if (dir !== undefined) dirs.has(dir) ? dirs.get(dir).push(i) : dirs.set(dir, [i]); });
+    went = [...dirs].sort(([a], [b]) => a < b ? -1 : 1).map(([dir, on]) => [dir, ...on]);
+  }
+  let pair = null;
+  for (const [a, b, n] of pairs.values()) {
+    if (n < 2 || pair && n < pair[2]) continue;
+    const f = building(a), g = building(b);
+    if (!f || !g || f === g || NONCODE.has(f.lang) || NONCODE.has(g.lang)) continue;
+    const next = [f.p, g.p].sort();
+    if (!pair || n > pair[2] || next.join() < pair.slice(0, 2).join()) pair = [...next, n];
+  }
+  return { ...(run && { run }), ...(gap && { gap }), ...(clock[2] && { clock }), ...(top && { by: [place.get(top[0]), top[1]] }), ...(pair && { pair }), ...(words.some(Boolean) && { words }),
+    ...(all && { round: [hours.filter(Boolean).length, Math.min(...hours.map((_, i) => [0, 1, 2, 3, 4, 5].reduce((s, k) => s + hours[(i + k) % 24], 0))), all] }),
+    ...(clock[2] && { week }), ...(eve.some(Boolean) && { eve }), ...(shifted && { moved: shifted }), ...(went && { went }),
+    ...(said.length && { said: said.map(s => s.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 120)) }) };
 }
 
 // Per-file status flags, once history is known. Each is deliberately conservative:

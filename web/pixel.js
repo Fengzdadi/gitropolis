@@ -17,7 +17,16 @@ export const PIXEL_PALETTE = [
 
 const flatHex = p => typeof p === 'string' ? [p] : Array.isArray(p) ? p.flatMap(flatHex) : Object.values(p).flatMap(flatHex);
 
-export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outline = '#14121c', pxUniform = null } = {}) {
+// How dark it is at a place on the screen (0..1 each way), of a night that's uNight deep. With uTurn (0..1)
+// it's night only in a band across it, leaning a little, as on the globe: it comes in from the right as
+// the world turns under it, and has gone out on the left, morning behind it, once uTurn's 1.
+export const BAND = { from: 1.8, to: -0.8, dark: 0.35, dusk: 0.6 };
+export const NIGHT_AT = `float nightAt(vec2 p) {
+  float off = abs(p.x + (p.y - 0.5) * 0.3 - mix(${BAND.from.toFixed(1)}, ${BAND.to.toFixed(1)}, uTurn));
+  return uNight * (uTurn > 0.0 ? 1.0 - smoothstep(${BAND.dark}, ${BAND.dusk}, off) : 1.0);
+}`;
+
+export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outline = '#14121c', pxUniform = null, night = { value: 0 }, turn = { value: 0 }, snow = { value: 0 }, time = { value: 0 } } = {}) {
   const size = new THREE.Vector2();
   const lowRes = new THREE.Vector2();
   const target = new THREE.WebGLRenderTarget(1, 1, {
@@ -33,11 +42,14 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
       tColor: { value: target.texture }, tDepth: { value: target.depthTexture },
       uRes: { value: lowRes }, uPalette: { value: palette.map(c => new THREE.Vector3(c.r, c.g, c.b)) },
       uInk: { value: new THREE.Color(outline) }, uNear: { value: 1 }, uFar: { value: 1000 }, uOrtho: { value: 1 }, uEdgePx: { value: 0 },
+      uNight: night, uTurn: turn, uSnow: snow, uTime: time, uToWorld: { value: new THREE.Matrix4() }, uPx: { value: 1 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
       uniform sampler2D tColor, tDepth; uniform vec2 uRes; uniform vec3 uPalette[${palette.length}];
-      uniform vec3 uInk; uniform float uNear, uFar, uOrtho, uEdgePx; varying vec2 vUv;
+      uniform vec3 uInk; uniform float uNear, uFar, uOrtho, uEdgePx, uNight, uTurn, uSnow, uTime, uPx; uniform mat4 uToWorld; varying vec2 vUv;
+      ${NIGHT_AT}
+      float lampAt(vec2 px) { return 1.0 - texture2D(tColor, (px + 0.5) / uRes).a; }
       float lin(float d) {
         return uOrtho > 0.5 ? uNear + d * (uFar - uNear)
           : (uNear * uFar) / (uFar - d * (uFar - uNear));
@@ -48,6 +60,37 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
         int i = x + y * 4;
         float m[16] = float[16](0.,8.,2.,10., 12.,4.,14.,6., 3.,11.,1.,9., 15.,7.,13.,5.);
         return m[i] / 16.0 - 0.5;
+      }
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      vec3 worldAt(vec2 px) { return (uToWorld * vec4((px + 0.5) / uRes * 2.0 - 1.0, texture2D(tDepth, (px + 0.5) / uRes).r * 2.0 - 1.0, 1.0)).xyz; }
+      // the side of a pixel that's on the same surface as it: the one that's less of a step away
+      vec3 along(vec2 px, vec3 at, vec2 by) { vec3 a = worldAt(px + by) - at, b = at - worldAt(px - by); return dot(a, a) < dot(b, b) ? a : b; }
+      // Snow (the year in review's) lies on whatever faces up, roofs, grass, streets and parked cars, in
+      // patches that spread until they meet, and goes the way it came. What's under it shows in its
+      // shade: a street stays a street. Water only ices over a little.
+      vec3 snowed(vec3 c, vec2 px) {
+        vec3 at = worldAt(px), n = normalize(cross(along(px, at, vec2(0, 1)), along(px, at, vec2(1, 0))));
+        if (abs(n.y) < 0.45) return c;
+        float cell = exp2(floor(log2(max(uPx * 2.0, 1e-4)) + 0.5));
+        vec2 p = at.xz / (cell * 7.0), i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        float patchy = mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        float when = patchy * 0.45 + hash(floor(at.xz / cell)) * 0.55;
+        if (when > uSnow * 0.97) return c;
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        if (c.b > c.r * 1.35 && c.b > c.g) return mix(c, vec3(0.77, 0.89, 0.93), 0.28);
+        return l > 0.43 ? vec3(0.949, 0.937, 0.914) : l > 0.30 ? vec3(0.86, 0.87, 0.90) : vec3(0.70, 0.73, 0.82);
+      }
+      // the flakes: three depths of them, whole art pixels, the near ones bigger and faster
+      float flakes(vec2 px) {
+        float on = 0.0;
+        for (int k = 0; k < 3; k++) {
+          float z = float(k), size = 34.0 - z * 6.0;
+          vec2 q = px + vec2(floor(sin(uTime * 0.7 + z * 2.0) * 4.0) - floor(uTime * (4.0 + z * 2.0)), floor(uTime * (34.0 - z * 9.0)));
+          vec2 i = floor(q / size), o = floor(vec2(hash(i + z * 7.0), hash(i + 3.7 + z)) * (size - 3.0)), d = q - i * size - o;
+          float w = k == 0 ? 2.0 : 1.0;
+          if (d.x >= 0.0 && d.y >= 0.0 && d.x < w && d.y < w && hash(i + 9.1) < uSnow) on = 1.0;
+        }
+        return on;
       }
       vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
       void main() {
@@ -69,7 +112,24 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
         // in the isometric view a jump of a few art pixels' worth of depth is a building's edge: ink
         // every silhouette, so neighbours read as separate blocks even from far off
         float edge = step(uEdgePx > 0.0 ? uEdgePx : d0 * 0.012 + 2.0, far - d0);
-        gl_FragColor = vec4(mix(best, uInk, edge * 0.85), 1.0);
+        if (uSnow > 0.0) best = snowed(best, px);
+        best = mix(best, uInk, edge * 0.85);
+        if (uSnow > 0.0) best *= mix(vec3(1.0), vec3(0.95, 0.97, 1.0), uSnow);
+        // night (the year in review's): the evening reddens and goes blue over the finished picture, so
+        // it keeps its few flat colours, and what has a light on (surfaces.js) isn't darkened with it
+        float late = uNight > 0.0 ? nightAt((px + 0.5) / uRes) : 0.0;
+        // (across its edge the evening goes by in steps, one dithered into the next, not in a smooth wash)
+        if (uTurn > 0.0) late = clamp(floor(late * 7.0 + bayer4(px) + 0.5) / 7.0, 0.0, 1.0);
+        if (late > 0.0) {
+          vec3 sky = mix(mix(vec3(1.0), vec3(1.0, 0.76, 0.66), smoothstep(0.0, 0.3, late)), mix(vec3(0.33, 0.37, 0.66), vec3(0.27, 0.38, 0.56), uSnow), smoothstep(0.25, 0.7, late)); // (over snow, less of a purple)
+          float lamp = lampAt(px), near = lampAt(px + vec2(1, 0)) + lampAt(px - vec2(1, 0)) + lampAt(px + vec2(0, 1)) + lampAt(px - vec2(0, 1));
+          // a window is plain light, in one of two colours; a wall with light on it keeps its own, warmed
+          if (lamp > 0.6) best = lamp > 0.85 ? vec3(1.0, 0.87, 0.53) : vec3(0.95, 0.66, 0.30);
+          else if (lamp > 0.2) best = best * vec3(1.05, 0.80, 0.50) + vec3(0.10, 0.05, 0.0);
+          else best = best * sky + vec3(0.16, 0.10, 0.03) * min(near, 1.5); // (and a little of it falls beside it)
+        }
+        if (uSnow > 0.0) best = mix(best, mix(vec3(1.0), vec3(0.66, 0.76, 0.88), late), flakes(px));
+        gl_FragColor = vec4(best, 1.0);
       }`,
   }));
   const postScene = new THREE.Scene(); postScene.add(quad);
@@ -106,6 +166,8 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
     u.uNear.value = camera.near; u.uFar.value = camera.far; u.uOrtho.value = camera.isOrthographicCamera ? 1 : 0;
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
+    u.uToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+    u.uPx.value = pxUniform?.value ?? 1;
     // (straight to where it's going when that's already the art's size: a card's picture, or a canvas
     // with one screen pixel to the art pixel)
     const direct = out || (size.x === lowRes.x && size.y === lowRes.y);

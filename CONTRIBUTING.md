@@ -48,7 +48,9 @@ Filming (`--gif`, `--video`, `--still`, `--card`) also needs Chrome, Chromium, E
 | `web/main.js` | The page: camera, timeline, labels, hover, recording |
 | `web/card.js` · `web/waiting.js` | Share cards, GIFs and videos; the waiting screen |
 | `web/people.js` | Who joined when, for films: the figures gathering in front of the city, and the name signs |
-| `web/year.js` | A year in review: what a year did to the city, and what kind of year that makes it |
+| `web/year.js` | A year in review: what a year did to the city, what kind of year that makes it, what set it apart (`traitsOf`: how unusual each fact is, and the name it gives), and the pages it's told in |
+| `web/story.js` | Those pages, played as one take in the live city (`main.js`'s `yearStage` moves it; `card.js` draws the pictures to save) |
+| `web/cranes.js` | The tower cranes on the last page of a year when a lot was built (`main.js`'s `lastView` picks what that page shows) |
 | `web/png.js` | Palette PNGs for cards and stills (a quarter of the browser's own PNG) |
 | `web/vendor/` | three.js, d3-hierarchy, gifenc and mp4-muxer, vendored unmodified |
 | `deploy/cloudflare/` | The hosted site at gitropolis.dev |
@@ -65,7 +67,7 @@ If your change is meant to move a repo, run `npm test -- --update`, read the sna
 
 `test/people.mjs` checks that a film's name signs stay clear of each other, of the districts' signs and of the title.
 
-Then `test/history.mjs` builds a few small repos on the spot (merges, moves git doesn't pair, deleted files, a history read only in part) and checks what the scanner makes of each file's birth and of the files deleted along the way. A change to how the scanner reads history should add a case there.
+Then `test/history.mjs` builds a few small repos on the spot (merges, moves git doesn't pair, deleted files, a history read only in part) and checks what the scanner makes of each file's birth and of the files deleted along the way. A change to how the scanner reads history should add a case there. `test/naming.mjs` checks which of Claude's names for a year the hosted site would use; it never asks for one.
 
 Before opening a pull request:
 
@@ -99,6 +101,8 @@ Pull requests are reviewed as time allows. A pull request that isn't merged isn'
 ## The hosted site
 
 `deploy/cloudflare/` is what runs gitropolis.dev. You can run it with `npx wrangler dev` there to work on the Worker, but deploying is done by the maintainer (`npm run deploy` there, which only goes ahead from a clean checkout of what `main` is on GitHub).
+
+The hosted site has Claude name a year in review (`worker/naming.js`: what it's told, the rules it's given, and the checks a name has to pass). That needs the secret `ANTHROPIC_API_KEY`; without it, or when no name passes, the year goes by the name `web/year.js` gives it. After changing the rules, read what comes of them with `node try-names.mjs` there, and bump `NAMING` if every year should be named again. A new fact in `traitsOf` needs its name and proof in both languages, and the proof has to make sense under any name.
 
 ## Security
 

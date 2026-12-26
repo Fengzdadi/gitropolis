@@ -10,14 +10,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { scanRepo, githubLogins } from '../src/scan.mjs';
 import { crowdOf } from '../web/people.js';
-import { yearsOf, yearOf, defaultYear } from '../web/year.js';
+import { yearsOf, yearOf, pagesOf, defaultYear } from '../web/year.js';
 
 const DAY = 86400;
+let zone = '+0000'; // (the author's clock)
 let clock = 1_600_000_000; // every commit a day after the last, so the history's order is the commits' order
 const made = [];
 
 function git(dir, args, { ok = false } = {}) {
-  const date = `${clock} +0000`;
+  const date = `${clock} ${zone}`;
   try {
     return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' } });
@@ -403,8 +404,9 @@ check('a year in review: what went up and came down in it, who came, by UTC\'s c
     commit(dir, { 'c.js': src('c2'), 'package.json': '{}\n' }, 'more', 'robot[bot] <r@example.com>');
     git(dir, ['checkout', '-q', '-b', 'side']); commit(dir, { 'd.js': src('d') }, 'side', ann);
     git(dir, ['checkout', '-q', 'main']); merge(dir, 'side');
-    on(2024, 6, 1); commit(dir, { 'a.js': src('a3') }, 'later', ann);
+    for (const k of ['a3', 'a4', 'a5']) { on(2024, 5, 31); commit(dir, { 'a.js': src(k) }, 'later', ann); } // all on 1 June
     const city = await scanRepo(dir), first = yearOf(city, 2021), y = yearOf(city, 2022);
+    const pages = v => pagesOf(yearOf(city, v), 'it').map(p => `${p.id}:${p.big ?? ''}`).join(' ');
     const pick = v => [v.commits, v.before, v.built, v.torn, v.worked, v.people, v.newcomers].join(' ');
     return [
       [yearsOf(city).join(' '), '2021 2022 2024'], [yearOf(city, 2023), null],
@@ -413,10 +415,77 @@ check('a year in review: what went up and came down in it, who came, by UTC\'s c
       // old.js isn't work on it
       [pick(y), '4 4 3 1 1 3 2'], [y.months.join(''), '100030000000'],
       [y.busiest.path + y.busiest.commits, 'c.js2'], [yearOf(city, 2024).kind, 'quiet'],
+      // its busiest day, and the pages it's told in: one with nothing to say is left out
+      [JSON.stringify(yearOf(city, 2024).day), JSON.stringify({ t: Date.UTC(2024, 5, 1) / 1000, commits: 3 })],
+      [pages(2022), 'opening:4 buildings top:c.js people:3 people verdict:'], [pages(2024), 'opening:6 buildings day:1 June top:a.js people:1 person verdict:'],
+      [pages(2021), 'opening:an empty lot people:1 person verdict:'],
       // January looks back; a year with nothing in it gives the last one that had something
       [defaultYear(city, new Date(2025, 0, 5)), 2024], [defaultYear(city, new Date(2024, 0, 5)), 2022], [defaultYear(city, new Date(2030, 6, 1)), 2024], [defaultYear(city, new Date(2020, 6, 1)), 2021],
     ];
   } finally { clock = saved; }
+});
+
+check('what sets a year apart: when it was worked, what went together, and its own past', async () => {
+  const dir = repo(), saved = clock, at = (y, m, d, h) => { clock = Date.UTC(y, m - 1, d - 1, h) / 1000; };
+  try {
+    let n = 0;
+    const edit = (files, msg, by) => commit(dir, Object.fromEntries(files.map(f => [f, src(`${f}${++n}`)])), msg, by);
+    at(2020, 3, 1, 12); edit(['a.js', 'b.js', 'c.js'], 'first light');
+    at(2021, 3, 1, 12); edit(['c.js'], 'a small thing');
+    // 2022: 32 days on end at 22:00 UTC, which is one in the morning where it's written, a.js and b.js together
+    zone = '+0300';
+    for (let d = 1; d <= 32; d++) { at(2022, 1, d, 22); edit(['a.js', 'b.js'], d === 1 ? 'happy new year' : d < 10 ? 'fix typo' : 'work (#12)'); }
+    // a robot's day in the quiet after it breaks the quiet, but isn't a day of anyone's work
+    at(2022, 5, 1, 22); edit(['c.js'], 'bump', 'robot[bot] <r@example.com>');
+    at(2022, 12, 1, 12); edit(['c.js'], 'Revert "work"');
+    // 2023: as late, by a clock that's nobody's
+    zone = '+0000';
+    for (let d = 1; d <= 40; d++) { at(2023, 1, d, 1); edit(['c.js'], 'work'); }
+    const city = await scanRepo(dir), y = city.years[2022], v = yearOf(city, 2022), late = yearOf(city, 2023);
+    return [
+      [y.clock.join(' '), '32 9 33'], [y.run[1], 32], [y.gap[1], 213], [y.pair.join(' '), 'a.js b.js 32'], [y.words.join(' '), '8 1 8 32'], [y.said.join(' | '), 'happy new year | Revert "work"'],
+      [city.years[2023].clock, undefined], [late.traits.some(t => t.id === 'night'), false],
+      [[v.name, v.proof].join(': '), 'the town of inseparables: a.js and b.js changed together 32 times'], [v.traits.map(t => t.id).join(' '), 'pair night'],
+      // two pages of it at most, after the year's own and before the people
+      [pagesOf(v, 'it').map(p => p.id).join(' '), 'opening top pair night people verdict'],
+      // the long quiet comes right before the coming back to life, however odd each was (one winter, not two)
+      ...[['awake', 'gap'], ['gap', 'awake']].map(two => [pagesOf({ ...v, traits: two.map(id => ({ id })) }, 'it').map(p => p.id).join(' '), 'opening top gap awake people verdict']),
+      [pagesOf({ ...v, traits: ['night', 'gap'].map(id => ({ id })) }, 'it').map(p => p.id).join(' '), 'opening top night gap people verdict'],
+      // a year with nothing unusual about it goes by its kind, in both languages, with nothing to prove
+      [(y => [y.name, y.proof, y.zh.name, y.facts.length].join('|'))(yearOf(city, 2021)), 'the town that left a light on||还留着灯的小镇|0'],
+      [yearsOf(city).filter(y => !yearOf(city, y).name || !yearOf(city, y).zh.name).length, 0],
+    ];
+  } finally { clock = saved; zone = '+0000'; }
+});
+
+check('what sets a year apart: round the clock, by weekday, over New Year, in few words, moving house', async () => {
+  const dir = repo(), world = repo(), saved = clock, at = (y, m, d, h) => { clock = Date.UTC(y, m - 1, d - 1, h) / 1000; };
+  try {
+    let n = 0;
+    const edit = msg => commit(dir, { 'z.js': src(`z${++n}`) }, msg), old = Array.from({ length: 12 }, (_, i) => `lib/f${i}.js`);
+    at(2020, 3, 1, 12); commit(dir, Object.fromEntries(old.map(f => [f, src(f)])), 'the beginning of it');
+    zone = '-0800';
+    // the first is still 31 December where it's written, and the last already 1 January by UTC: neither is this year's eve
+    at(2021, 1, 1, 3); edit('one of last year');
+    at(2021, 1, 1, 20); edit('up early'); at(2021, 1, 1, 21); edit('修复了一个问题');
+    for (let w = 0; w < 50; w++) { at(2021, 1, 8 + 7 * w, 20); edit(w % 2 ? 'wip (#7)' : 'another long story'); } // Fridays
+    // everything moves to another folder but one file, which only gets another name
+    at(2021, 12, 30, 20); commit(dir, Object.fromEntries(old.flatMap((f, i) => [[f, null], [i ? f.replace('lib', 'src') : 'lib/g0.js', src(f)]])), 'tidy the house up');
+    at(2021, 12, 31, 20); edit('last orders'); at(2021, 12, 31, 21); edit('the very last one');
+    zone = '+0000';
+    // and elsewhere, ten people, one after another, all round the clock
+    for (let i = 0; i < 240; i++) { at(2022, 1, 2 + 2 * Math.floor(i / 5), (i * 7) % 24); commit(world, { [`w${i % 40}.js`]: src(`w${i}`) }, 'work on a thing', `P${i % 10} <p${i % 10}@example.com>`); }
+    const city = await scanRepo(dir), far = await scanRepo(world), y = city.years[2021], v = yearOf(city, 2021), z = yearOf(far, 2022);
+    return [
+      [y.eve.join(' '), '2 2'], [y.week[5] >= 50, true], [y.words[3], 27], [y.moved, 11],
+      // (and they're the ones that did: the file that only got another name isn't among them)
+      [y.went.map(([dir, ...on]) => `${dir}: ${on.map(i => city.files[i].p).sort().join(' ')}`).join(', '), `lib: ${old.slice(1).map(f => f.replace('lib', 'src')).sort().join(' ')}`], [far.years[2022].went, undefined],
+      [far.years[2022].round.join(' '), '24 60 240'], [far.years[2022].moved, undefined],
+      [v.traits.map(t => t.id).join(' '), 'eve weekday'], [v.name, 'the town that worked through New Year'],
+      [z.traits[0].id, 'round'], [pagesOf(z, 'far').find(p => p.id === 'round').share, 0.25], // (as many lights on as the six quietest hours had of the work)
+      [z.name, 'the town where the sun never sets'],
+    ];
+  } finally { clock = saved; zone = '+0000'; }
 });
 
 check('a file there before the commits read has no builder', async () => {

@@ -8,13 +8,15 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { hierarchy, treemap, treemapSquarify } from 'd3-hierarchy';
 import { buildStudio } from './studio.js';
 import { buildLayout, CITY_KINDS } from './layouts.js';
+import { MOVE } from './architecture.js';
 import { planWall, foundingEnd } from './walls.js';
-import { createPixelPipeline } from './pixel.js';
+import { createPixelPipeline, BAND } from './pixel.js';
 import { rubbleMesh, RUBBLE_VERTEX } from './rubble.js';
+import { buildCranes, CRANES } from './cranes.js';
 import { PERF, HEAP, timed } from './perf.js';
 import { startWaiting } from './waiting.js';
 import { openShareDialog, drawCard } from './card.js';
-import { yearsOf, yearOf, defaultYear } from './year.js';
+import { yearsOf, yearOf, pagesOf, defaultYear, yearNow, called } from './year.js';
 import { crowdOf, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 import { canvasPNG } from './png.js';
 
@@ -39,6 +41,12 @@ const PIXEL = STYLE === 'pixel';
 const PIXEL_SIZE = Math.max(1, Math.round((+params.get('px') || 1) * 4) / 4); // one art pixel per screen pixel unless ?px= asks for chunkier (quarter steps)
 const ZOOM = +params.get('zoom') || 1;
 const route = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(location.pathname);
+// where the city of the repo someone typed is ("owner/repo", or a link to it on GitHub): its page, or
+// its year in review; null for anything else
+const pageOf = (typed, year) => {
+  const m = /(?:github\.com\/)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/.exec(typed.trim());
+  return m && `/${m[1]}/${m[2]}${year ? `?year=${yearNow()}` : ''}`;
+};
 const loadingEl = document.getElementById('loading');
 if (STYLE === 'pixel') document.body.classList.add('waiting');
 // a little building site to watch while the city is surveyed (a first visit can take a minute)
@@ -51,10 +59,12 @@ if (!route && !(resp.ok && isJSON)) {
   // no city here: the hosted site's front door
   loadingEl.style.display = 'none';
   document.getElementById('landing').style.display = 'grid';
+  const review = document.getElementById('go-year');
+  review.textContent = `${yearNow()} in review`;
   document.getElementById('go').onsubmit = e => {
     e.preventDefault();
-    const m = /(?:github\.com\/)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/.exec(document.getElementById('repo').value.trim());
-    if (m) location.href = `/${m[1]}/${m[2]}`;
+    const to = pageOf(document.getElementById('repo').value, e.submitter === review);
+    if (to) location.href = to; else document.getElementById('repo').focus();
   };
   await new Promise(() => {}); // nothing more to do on this page
 }
@@ -271,7 +281,8 @@ function fitFrame(aspect = viewW() / viewH(), bands = clearBands(), only = null)
   cam.position.copy(ISO_DIR).multiplyScalar(SIZE * 2); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
   const inv = cam.matrixWorldInverse, v = new THREE.Vector3();
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  const add = (x, y, z) => { v.set(x, y, z).applyMatrix4(inv); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); };
+  const pts = bands.corner && [];
+  const add = (x, y, z) => { v.set(x, y, z).applyMatrix4(inv); pts?.push([v.x, v.y]); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); };
   B.forEach((b, i) => {
     if (!(b.w > 0.01) || !Number.isFinite(b.x) || only && !only.has(i)) return;
     for (const sx of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) add(b.x + sx * b.w, b.y, b.z + sz * b.d);
@@ -280,6 +291,7 @@ function fitFrame(aspect = viewW() / viewH(), bands = clearBands(), only = null)
   if (!only) for (const bl of layout?.blocks || []) for (const [x, z] of bl.poly) add(x, plateStep + (bl.h || 0), z);
   if (!Number.isFinite(x0)) return { center: new THREE.Vector3(), zoom: 1 };
   const { top, bottom, left = 0, right = 0 } = bands;
+  if (pts) return aroundCorner(pts, { x0, x1, y0, y1 }, bands, aspect, cam);
   // the city may use 90% of the width and what's left of the height between the title and the timeline
   const freeW = Math.max(0.3, 1 - left - right) * 0.9, freeH = Math.max(0.3, 1 - top - bottom) * 0.94;
   const zw = 2 * ISO_H * aspect * freeW / Math.max(x1 - x0, 1e-6), zh = 2 * ISO_H * freeH / Math.max(y1 - y0, 1e-6);
@@ -288,6 +300,30 @@ function fitFrame(aspect = viewW() / viewH(), bands = clearBands(), only = null)
   const halfH = ISO_H / zoom, halfW = halfH * aspect;
   const c = new THREE.Vector3((x0 + x1) / 2 - halfW * (left - right), (y0 + y1) / 2 + halfH * (top - bottom), -SIZE * 2).applyMatrix4(cam.matrixWorld);
   return { center: c, zoom, aspect, h: viewH() };
+}
+// The same, clear of a panel in the top left corner (bands.corner: the shares of the window it reaches
+// across and down to) rather than of all that's beside or below it: the city fits into the L that's left.
+function aroundCorner(pts, { x0, x1, y0, y1 }, { top, bottom, left = 0, right = 0, corner }, aspect, cam) {
+  // only its upper left outline can run into the panel: the points with nothing both further left and higher
+  pts.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const edge = [];
+  for (const p of pts) if (!edge.length || p[1] > edge.at(-1)[1]) edge.push(p);
+  const H = 2 * ISO_H, W = H * aspect; // the window at zoom 1
+  // at this zoom, k of the way from the middle of the free room to its bottom right: where the window's
+  // middle is over the city, or null if the panel would cover some of it
+  const place = (zoom, k) => {
+    const w = W / zoom, h = H / zoom, slackX = w * (1 - left - right) - (x1 - x0), slackY = h * (1 - top - bottom) - (y1 - y0);
+    if (slackX < 0 || slackY < 0) return null;
+    const wx = x0 - w * left - slackX * (0.5 + k / 2), wy = y1 + h * top + slackY * (0.5 + k / 2); // the window's top left corner
+    return edge.some(([x, y]) => x < wx + w * corner.x && y > wy - h * corner.y) ? null : [wx + w / 2, wy - h / 2];
+  };
+  let lo = 1e-3, hi = 1e3;
+  for (let i = 0; i < 40; i++) { const m = Math.sqrt(lo * hi); if (place(m, 1)) lo = m; else hi = m; }
+  const zoom = lo * 0.96;
+  let k = 0;
+  while (k < 1 && !place(zoom, k)) k = Math.min(1, k + 0.05);
+  const [x, y] = place(zoom, k) ?? [(x0 + x1) / 2, (y0 + y1) / 2];
+  return { center: new THREE.Vector3(x, y, -SIZE * 2).applyMatrix4(cam.matrixWorld), zoom, aspect, h: viewH() };
 }
 // the share of the screen height the overlays take at the top (title, date) and the bottom (timeline,
 // links); recordings have no overlays, only the title painted into the frame
@@ -331,6 +367,12 @@ const shared = {
   uTime: { value: 0 },
   uTimeline: { value: 0 },
   uUntil: { value: 9 }, // a picture of the city as it stood on a day: when that was, along the timeline (9: no such day)
+  uStory: { value: 0 }, uFade: { value: 1 }, uMoved: { value: 0 }, // the year in review (yearStage): 1 while it raises the buildings; how far the unlit ones have receded; goes up when a building moves
+  uNight: { value: 0 }, uLamps: { value: 0 }, // also the year in review's: how far night has fallen, and the share of the buildings with a light on in it
+  uTurn: { value: 0 }, // round the clock: how far the night has gone across it (0: it's the same time everywhere)
+  uSnow: { value: 0 }, uIdle: { value: 0 }, // and how much of it is under snow; how many seconds the traffic has stood still for that
+  uWork: { value: 0 }, // and on its last page: how far on the work on its buildings is
+  uMove: { value: 0 }, // moving day: seconds since it began (0: it isn't)
   uPx: { value: 1 }, // world size of one art pixel (pixel style)
   uWave: { value: 0 }, // water ripple clock; held still in static films, where moving water would bloat GIFs
   uFogColor: { value: FOG },
@@ -554,9 +596,9 @@ const marks = (() => {
     uniforms: { ...shared, uMarks: { value: 0 }, uArt: { value: PIXEL ? 1 : 0 }, uSize: { value: unit * 1.0 },
       uFill: { value: new THREE.Color('#f2c14e') }, uInk: { value: new THREE.Color('#14121c') } },
     depthTest: false, depthWrite: false, transparent: true,
-    vertexShader: GLSL_COMMON + `uniform float uMarks, uArt, uSize, uPx, uLit; attribute vec2 aLife; attribute float aOn;
+    vertexShader: GLSL_COMMON + `uniform float uMarks, uArt, uSize, uPx, uLit, uUntil; attribute vec2 aLife; attribute float aOn;
       void main(){
-        bool up = uMarks > 0.5 && uLit > 0.5 && aOn > 0.5 && uTimeline >= aLife.x * 0.97 + 0.03 && uTimeline < aLife.y * 0.97;
+        bool up = uMarks > 0.5 && uLit > 0.5 && aOn > 0.5 && uTimeline >= aLife.x * 0.97 + 0.03 && (aLife.y > uUntil || uTimeline < aLife.y * 0.97);
         if (!up) { gl_Position = vec4(0., 0., -2., 1.); return; }
         // it floats a little above the roof, bobbing (pixel art: in whole art pixels)
         float bob = sin(uTime * 3.0 + position.x * 0.7) * 0.5 + 0.5;
@@ -798,12 +840,15 @@ composer.addPass(bloom);
 studio?.setupPost(bloom);
 // how big an art pixel is, in whole device pixels so pixels stay even
 const ART_PX = Math.max(1, Math.floor(PIXEL_SIZE * renderer.getPixelRatio() + 1e-6) / renderer.getPixelRatio());
-const pix = PIXEL ? createPixelPipeline(renderer, scene, camera, { pixel: ART_PX, pxUniform: shared.uPx }) : null;
+const pix = PIXEL ? createPixelPipeline(renderer, scene, camera, { pixel: ART_PX, pxUniform: shared.uPx, night: shared.uNight, turn: shared.uTurn, snow: shared.uSnow, time: shared.uTime }) : null;
+const cranes = pix && layout ? buildCranes(unit) : null; // (the year in review's: out of sight till then)
+if (cranes) scene.add(cranes.mesh);
 const renderFrame = () => pix ? pix.render() : composer.render();
 composer.addPass(new OutputPass());
 
 // (a share card or film being shot has the camera at its own shape: the window's new one waits till it's done)
 let staged = false, resized = false;
+let story = null; // (the year in review plays in this same city: called every frame, it moves the clock, the camera and the lights)
 function fitWindow() {
   if (REC) return;
   if (staged) { resized = true; return; }
@@ -921,21 +966,143 @@ $('#share').onclick = async () => {
   }
   openShare();
 };
-function openShare(kind) {
+async function openShare(kind) {
+  if (kind === 'year') await Promise.race([naming(), new Promise(r => setTimeout(r, 2500))]);
   const share = shareInfo();
+  if (share.year) naming().then(() => { Object.assign(share.year, called(share.year, given)); yearPreview(); });
   // a person's link previews with their card, drawn when first asked for: ask now, so it's ready
   // by the time the link is posted
   if (route && share.info.person) fetch(`/api/card/${route[1]}/${route[2]}.png${new URL(share.link).search}`).catch(() => {});
-  if (route && share.year) fetch(`/api/card/${route[1]}/${route[2]}.png?year=${share.year.year}`).catch(() => {});
-  openShareDialog({ ...share, kind });
+  openShareDialog({ ...share, kind, play: openYear });
 }
+// the year in review, played in this same city. (Its code is fetched when it's first asked for)
+async function openYear() {
+  const { year, capture, filename } = shareInfo();
+  const { openStory } = await import('./story.js');
+  if (document.getElementById('year-story')) return;
+  // the address is the review's while it's up, so copying it from there shares the year too
+  const was = location.href, here = new URL(was);
+  for (const k of ['by', 'most']) here.searchParams.delete(k);
+  here.searchParams.set('year', YEAR);
+  history.replaceState(history.state, '', here);
+  const story = openStory({ year, capture, filename, stage: yearStage(),
+    closed: () => history.replaceState(history.state, '', was),
+    // (only where any repo can be asked for: a city scanned here is the only one its server has)
+    next: route && (typed => { const to = pageOf(typed, true); return to && to + (params.has('lang') ? `&lang=${LANG}` : ''); }) });
+  // (its name is on the last page, so it has the length of the telling to get here)
+  naming().then(() => { yearPreview(); if (given) { Object.assign(year, called(year, given)); story.renamed(); } });
+}
+// (a year's link has a preview of its own too. It has the year's name on it, so it's drawn after that's given)
+const yearPreview = () => { if (route) fetch(`/api/card/${route[1]}/${route[2]}.png?year=${YEAR}`).catch(() => {}); };
 // The year in review the share dialog offers: the one the address asks for (?year=2024; one with no
 // commits in it isn't there to be shown), or the one people are looking back on now
 const YEAR = data.start && (yearsOf(data).find(y => String(y) === params.get('year')) ?? defaultYear(data));
+// On the hosted site a year's name is thought up for it, from the same counts (deploy/cloudflare/worker/
+// naming.js). Asked for when someone's about to see it; without one, and everywhere else, year.js names it.
+let given = null, asked = null;
+const naming = () => asked ??= !route || !YEAR ? Promise.resolve() : fetch(`/api/name/${route[1]}/${route[2]}?year=${YEAR}${params.has('card') ? '&stored' : ''}`)
+  .then(r => r.ok ? r.json() : null).then(n => { given = n; }).catch(() => {});
+// The name and its reasons are in Chinese for someone whose browser is (or with ?lang=zh); a card made
+// for a link's preview or by the CLI is in English unless it's asked for
+const LANG = params.get('lang') ?? (!params.has('card') && /^zh(?!-(TW|HK|MO|Hant))/i.test(navigator.language) ? 'zh' : 'en');
 // (a city scanned here may be of a private repo, so its card gives the site's address and not the repo's)
 function yearInfo(year, owner, repo) {
   const link = route ? `${shareLink}?year=${year}` : shareLink;
-  return { owner, repo, link, url: link.replace(/^https:\/\//, ''), ...yearOf(data, year), lit: !!litIn(year) };
+  const y = called(yearOf(data, year), year === YEAR ? given : null), pages = pagesOf(y, repo), last = lastView(y, pages);
+  // (for the telling: when its commits were made, and when a building went up or came down, in order)
+  const inIt = t => t >= y.from && t < y.to, all = [...data.files, ...(data.gone || [])];
+  const moves = [...all.filter(f => inIt(f.born)).map(f => [f.born, 1]), ...all.filter(f => inIt(f.died)).map(f => [f.died, -1])].sort((a, b) => a[0] - b[0]);
+  return { owner, repo, link, lang: LANG, url: link.replace(/^https:\/\//, ''), ...y, lit: !!last.lit, end: data.end, times: commits.filter(c => inIt(c[0])).map(c => c[0]), moves, view: last,
+    pages: pages.map(p => ({ ...p, view: viewOf(p, y, last) })) };
+}
+// The city as each page of the year shows it: until: as it stood then (seconds); lit: only these
+// buildings lit; close: how many times nearer than the whole city it may go to frame them
+function viewOf(page, y, last) {
+  if (page.id === 'opening') return { until: y.from };
+  if (page.id === 'top') {
+    // (a file added, deleted and added again is several buildings: the last one up by then. One that
+    // came down in the year is shown on the day before)
+    const until = y.fell && y.fell < y.to ? y.fell - 1 : y.to;
+    const i = files.findLastIndex(f => f.p === y.busiest.path && f.born <= until && !(f.gone && f.died <= until));
+    return { until, lit: i < 0 ? null : [i], close: 3 };
+  }
+  if (page.id === 'day') {
+    const from = y.day.t, until = from + 86400, within = t => t >= from && t < until, lit = new Set();
+    for (const c of commits) if (within(c[0])) for (let k = 1; k < c.length; k++) lit.add(c[k]);
+    files.forEach((f, i) => { if (within(f.born)) lit.add(i); });
+    return { until, lit: [...lit].filter(i => files[i].born < until && !(files[i].gone && files[i].died < until)), close: 1.6 };
+  }
+  // (what sets the year apart: the two files, the person's buildings or the days it's about)
+  const up = list => { const l = [...new Set(list)].filter(i => files[i].born < y.to && !(files[i].gone && files[i].died < y.to)); return l.length ? l : null; }, all = files.map((_, i) => i);
+  if (page.files) return { until: y.to, lit: up(all.filter(i => page.files.includes(files[i].p))), close: 2.2 };
+  if (page.span) return { until: y.to, lit: up(commits.filter(c => c[0] >= page.span[0] && c[0] < page.span[1]).flatMap(c => c.slice(1))) };
+  const them = page.who !== undefined && data.people[page.who]?.[3];
+  if (typeof them === 'number') return { until: y.to, lit: up(all.filter(i => files[i].m === them)) };
+  // (a picture of it: with half of them on their way)
+  if (page.id === 'moved' && data.years[y.year].went) return { until: y.to, moving: MOVE.clear + MOVE.over * 0.5 + MOVE.fly * 0.5, went: data.years[y.year].went };
+  // (nobody at work: the city's snowed in)
+  if (page.id === 'gap') return { until: y.to, snow: 1 };
+  // (as many buildings with a light on, of each hundred, as commits made at night)
+  if (page.id === 'night') return { until: y.to, night: page.share };
+  // (somebody at work at every hour: the night goes once round the world, over as many lights as the
+  // quietest hours had of the work. A picture of it: with the evening halfway across the city)
+  if (page.id === 'round') return { until: y.to, turn: page.share };
+  // (a quiet place comes to life: from a winter's night, a light goes on in each building that was worked
+  // on, and day breaks. A picture of it: the night, with all of them on)
+  if (page.id === 'awake') {
+    const alive = up(all), busy = up(all.filter(i => files[i].born >= y.from).concat(commits.filter(c => c[0] >= y.from && c[0] < y.to).flatMap(c => c.slice(1))));
+    if (alive && busy) return { until: y.to, snow: 1, night: busy.length / alive.length, wakes: true };
+  }
+  return page.id === 'verdict' ? last : { until: y.to, lit: null };
+}
+// The last page's, and the card's. A year none of whose pages had the city act anything out (most years:
+// nothing odd happened) has it act out what kind of year it was: where a lot was built, cranes stand on
+// what went up; after a renovation, the scaffolding goes round the buildings that were worked on; and in
+// a year when little changed, evening comes, with a light on for each building somebody worked on.
+const ACTED = ['night', 'gap', 'round', 'awake', 'moved'];
+function lastView(y, pages) {
+  const lit = litIn(y.year), plain = { until: y.to, lit };
+  if (!studio?.works || pages.some(p => ACTED.includes(p.id))) return plain;
+  const up = i => files[i].born < y.to && !(files[i].gone && files[i].died < y.to), all = files.map((_, i) => i).filter(up);
+  if (['founding', 'rebuilding', 'boom', 'building'].includes(y.kind)) {
+    // (on the tallest of them, and not two on one corner)
+    const h = studio.heights, at = [];
+    for (const i of all.filter(i => files[i].born >= y.from).sort((a, b) => h[b] - h[a]))
+      if (at.length < CRANES && at.every(c => Math.hypot(c.x - B[i].x, c.z - B[i].z) > Math.max(unit * 2.4, SIZE * 0.07))) at.push({ i, x: B[i].x, z: B[i].z, y: B[i].y || 0, h: h[i] });
+    return at.length ? { ...plain, cranes: at, raise: all.filter(i => files[i].born >= y.from) } : plain;
+  }
+  const busy = new Set(commits.filter(c => c[0] >= y.from && c[0] < y.to).flatMap(c => c.slice(1))), on = all.filter(i => busy.has(i) || files[i].born >= y.from);
+  if (!on.length) return plain;
+  if (y.kind === 'renovation') {
+    // (from one end of the city to the other, as it's looked at)
+    const old = on.filter(i => files[i].born < y.from).sort((a, b) => B[a].x - B[a].z - B[b].x + B[b].z);
+    return old.length ? { until: y.to, lit: null, works: old.map((i, k) => [i, k / old.length, studio.heights[i]]) } : plain;
+  }
+  return { until: y.to, lit: null, night: Math.max(on.length, 1.5) / all.length };
+}
+// how far round the world has to be for the evening to be halfway across the city, as the camera has it
+function halfway() {
+  const at = new THREE.Vector3();
+  let x = 0;
+  for (const b of B) { at.set(b.x, 0, b.z).project(camera); x += (at.x + at.y * 0.3) / 2 + 0.5; }
+  return (BAND.from - x / N - (BAND.dark + BAND.dusk) / 2) / (BAND.from - BAND.to);
+}
+// Moving day: where each building that moved comes from, for studio.moves. A folder that's still a
+// neighbourhood is where its files set off from; one that's gone was somewhere out of town. Those from
+// one folder come together, one folder after another.
+function movesOf({ went, until }) {
+  const at = went.map(([dir, ...on]) => [dir, on.map(i => i < LIVE ? i : LIVE + gone.indexOf(data.gone[i - LIVE])).filter(i => i >= LIVE ? files[i]?.gone && files[i].died >= until : i >= 0 && files[i].born < until)]).filter(([, on]) => on.length);
+  const middle = on => { let x = 0, z = 0; for (const i of on) { x += B[i].x; z += B[i].z; } return [x / on.length, z / on.length]; };
+  const movers = new Set(at.flatMap(([, on]) => on)), homes = new Map();
+  files.forEach((f, i) => { if (f.born < until && !(f.gone && f.died < until) && !movers.has(i)) { const d = f.p.slice(0, Math.max(0, f.p.lastIndexOf('/'))) || '.'; homes.has(d) ? homes.get(d).push(i) : homes.set(d, [i]); } });
+  const all = middle(files.map((_, i) => i)), far = files.reduce((m, _, i) => Math.max(m, Math.hypot(B[i].x - all[0], B[i].z - all[1])), 0) * 1.1;
+  return at.flatMap(([dir, on], k) => {
+    const [x, z] = middle(on), home = homes.get(dir), turn = k * 2.4;
+    let [dx, dz] = [x - all[0], z - all[1]], d = Math.hypot(dx, dz);
+    if (d < unit) [dx, dz, d] = [Math.cos(turn), Math.sin(turn), 1];
+    const by = home ? middle(home).map((v, j) => v - [x, z][j]) : [dx / d * far, dz / d * far];
+    return on.map((i, j) => [i, ...by, MOVE.clear + MOVE.over * (k + j / on.length) / at.length]);
+  });
 }
 // what a share card or film says about this city
 function shareInfo() {
@@ -1003,9 +1170,7 @@ function litIn(year) {
   return on.length && on.length < standing * 0.9 ? on : null;
 }
 const focusChanged = () => { buildings.geometry.attributes.aFocus.needsUpdate = true; marks.geometry.attributes.aOn.needsUpdate = true; };
-function lightYear(year) {
-  const on = litIn(year);
-  if (!on) return;
+function lightThese(on) {
   focusAttr.fill(0);
   for (const i of on) focusAttr[i] = 1;
   shared.uFocus.value = N; shared.uLit.value = 1;
@@ -1014,11 +1179,22 @@ function lightYear(year) {
 }
 // Share cards and films: the city framed for artW × artH art pixels, rendered off screen. While a
 // stage is up the live view holds still; ending it puts the camera, the timeline and the flashes back.
-function stageCity(artW, artH, bands, { signs = 0, hold = 0, year = null } = {}) {
+// (view: a still of the city on another day than today: see viewOf)
+function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {}) {
   const crowdAt = crowdFilm(signs, hold);
   const keep = { l: camera.left, r: camera.right, zoom: camera.zoom, pos: camera.position.clone(), target: controls.target.clone(),
     tl: shared.uTimeline.value, focus: shared.uFocus.value, hover: shared.uHover?.value, heat: heat.slice(), playing,
-    lit: shared.uLit.value, marks: marks.material.uniforms.uMarks.value, on: year && focusAttr.slice() };
+    lit: shared.uLit.value, marks: marks.material.uniforms.uMarks.value, on: view && focusAttr.slice(),
+    until: shared.uUntil.value, story: shared.uStory.value, fade: shared.uFade.value, night: shared.uNight.value, lamps: shared.uLamps.value, turn: shared.uTurn.value, snow: shared.uSnow.value, move: shared.uMove.value, work: shared.uWork.value, cranes: cranes?.on };
+  // (halfway through the work: some of it done, some of it still to come)
+  if (view?.works) studio.works(view.works);
+  shared.uWork.value = view?.works ? 0.55 : 0;
+  cranes?.set(view?.cranes);
+  if (view?.moving) studio?.moves?.(movesOf(view));
+  shared.uMove.value = view?.moving ?? 0;
+  shared.uSnow.value = view?.snow ?? 0;
+  shared.uNight.value = view?.night || view?.turn ? 1 : 0; shared.uLamps.value = view?.night ?? view?.turn ?? 0; shared.uTurn.value = 0;
+  shared.uStory.value = 0; shared.uFade.value = 1; shared.uMoved.value++;
   staged = true; playing = false;
   camera.left = -ISO_H * artW / artH; camera.right = -camera.left;
   const fit = fitFrame(artW / artH, bands);
@@ -1029,21 +1205,26 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, year = null } = {})
     const theirs = fitFrame(artW / artH, bands, only);
     Object.assign(fit, { center: theirs.center, zoom: Math.min(theirs.zoom, fit.zoom * 2.5) });
   }
+  if (view?.close && view.lit?.length) {
+    const near = fitFrame(artW / artH, bands, new Set(view.lit));
+    Object.assign(fit, { center: near.center, zoom: Math.min(near.zoom, fit.zoom * view.close) });
+  }
   aimPixel(fit.center, fit.zoom);
+  if (view?.turn) shared.uTurn.value = halfway();
   // someone's buildings lit stay lit: the card is theirs (any other focus is the live view's own)
   if (lit < 0) shared.uFocus.value = -1;
-  if (year) lightYear(year);
+  if (view) { shared.uFocus.value = -1; shared.uLit.value = 0; if (view.lit?.length) lightThese(view.lit); if (view.cranes) marks.material.uniforms.uMarks.value = 0; }
   if (shared.uHover) shared.uHover.value = -1;
   // (and the pixel city's per-building state brought up to date: a card drawn headless has had no frame yet)
-  const calm = () => { heat.fill(0); buildings.geometry.attributes.aHeat.needsUpdate = true; studio?.update?.(); };
+  const calm = () => { heat.fill(0); buildings.geometry.attributes.aHeat.needsUpdate = true; studio?.update?.(); cranes?.update(shared.uTime.value, (camera.top - camera.bottom) / camera.zoom / artH); };
   return {
     // the finished city, no commit flashes
-    // (a year's: as it stood when the year was over. A building takes a moment of the timeline to go up,
-    // so the clock runs on by that much, and uUntil keeps out what was only begun after)
+    // (or as it stood on a day before. A building takes a moment of the timeline to go up, so the clock
+    // runs on by that much, and uUntil keeps out what was only begun after)
     still() {
-      const over = year ? t01(Date.UTC(year + 1, 0, 1) / 1000) : 1;
+      const over = view ? t01(view.until) : 1;
       if (over < 1) shared.uUntil.value = over;
-      setTimeline(over < 1 ? over * 0.97 + 0.03 : 1); calm(); return pix.capture(artW, artH);
+      setTimeline(over < 0 ? 0 : over < 1 ? over * 0.97 + 0.03 : 1); calm(); return pix.capture(artW, artH);
     },
     // a film: rewind, then each frame moves the telling on to u (0..1) and lets dt seconds pass. (The
     // history is as far on as the telling, but in a film of the people: that one keeps their pace.)
@@ -1054,8 +1235,10 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, year = null } = {})
       return { img: pix.capture(artW, artH), date: fmtDate(data.start + at * span), crowd: crowdAt(u) };
     },
     end() {
-      shared.uUntil.value = 9;
-      if (year) { focusAttr.set(keep.on); shared.uLit.value = keep.lit; marks.material.uniforms.uMarks.value = keep.marks; focusChanged(); }
+      shared.uUntil.value = keep.until; shared.uStory.value = keep.story; shared.uFade.value = keep.fade; shared.uMoved.value++;
+      shared.uWork.value = keep.work; cranes?.set(keep.cranes);
+      shared.uMove.value = keep.move; shared.uSnow.value = keep.snow; shared.uNight.value = keep.night; shared.uLamps.value = keep.lamps; shared.uTurn.value = keep.turn;
+      if (view) { focusAttr.set(keep.on); shared.uLit.value = keep.lit; marks.material.uniforms.uMarks.value = keep.marks; focusChanged(); }
       camera.left = keep.l; camera.right = keep.r; camera.zoom = keep.zoom; camera.updateProjectionMatrix();
       camera.position.copy(keep.pos); controls.target.copy(keep.target); camera.lookAt(keep.target);
       setTimeline(keep.tl); shared.uFocus.value = keep.focus; if (shared.uHover) shared.uHover.value = keep.hover;
@@ -1066,7 +1249,146 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, year = null } = {})
     },
   };
 }
-const captureCity = (artW, artH, bands, year) => { const st = stageCity(artW, artH, bands, { year }); try { return st.still(); } finally { st.end(); } };
+// The live city as the year in review's stage (story.js): it runs the clock forwards and back, moves the
+// camera and lights buildings, a little every frame, so one page runs into the next. end() gives the
+// view back as it was.
+function yearStage() {
+  const keep = { zoom: camera.zoom, pos: camera.position.clone(), target: controls.target.clone(), playing, moved: userMoved,
+    lit: shared.uLit.value, focus: shared.uFocus.value, on: focusAttr.slice(), marks: marks.material.uniforms.uMarks.value, tl: shared.uTimeline.value, w: innerWidth, h: innerHeight };
+  playing = false; userMoved = true; // (a window resized meanwhile doesn't move the camera)
+  document.body.classList.add('in-review');
+  controls.enabled = false;
+  if (shared.uHover) shared.uHover.value = -1;
+  glowAttr.fill(0);
+  const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  // how far up each building is, 0..1, and as drawn: it springs a little past its height
+  const up = Float32Array.from(B, b => smooth(b.born * 0.97, b.born * 0.97 + 0.03, keep.tl) * (1 - smooth(b.died * 0.97, b.died * 0.97 + 0.02, keep.tl)));
+  const rise = up.slice(), want = new Float32Array(N).fill(1), wait = new Float32Array(N);
+  const spring = k => 1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2;
+  let at = data.start + Math.min(1, Math.max(0, (keep.tl - 0.03) / 0.97)) * span, fade = 0, dark = 0, white = 0, dusk = 1, fall = 1, lamps = 0, waking = 1, turning = false, work = 0;
+  const down = new Float32Array(N); // (seconds a building has left to stay down: see finale)
+  if (keep.tl >= 1) at = data.end + 1;
+  studio?.raise?.(rise);
+  shared.uStory.value = 1; shared.uFade.value = 0; shared.uFocus.value = N; shared.uLit.value = 1;
+  focusAttr.fill(1); marks.material.uniforms.uMarks.value = 0; focusChanged();
+  const standing = i => files[i].born <= at && !(files[i].gone && files[i].died <= at);
+  const stage = {
+    get at() { return at; },
+    get dark() { return shared.uNight.value; },
+    get view() { return { center: controls.target.clone(), zoom: camera.zoom }; },
+    // the clock, in seconds; gain: how bright the commits it passes flash (0: they don't; one that
+    // touched half the city hardly does, or the whole of it would go white)
+    clock(t, gain = 0) {
+      if (gain && t > at) {
+        let lo = 0, hi = commits.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (commits[mid][0] <= at) lo = mid + 1; else hi = mid; }
+        for (let n = 0; lo < commits.length && commits[lo][0] <= t && n < 400; lo++) {
+          const c = commits[lo], bright = gain * Math.min(1, 8 / c.length);
+          for (let k = 1; k < c.length; k++, n++) heat[c[k]] = Math.max(heat[c[k]], bright);
+        }
+      }
+      at = t;
+      const v = t01(t);
+      shared.uUntil.value = v; shared.uTimeline.value = v < 0 ? 0 : Math.min(1, v * 0.97 + 0.03);
+    },
+    // where the camera should be to show a page's view, clear of what's written over it
+    shot(view, bands) {
+      const all = fitFrame(viewW() / viewH(), bands);
+      if (!view.close || !view.lit?.length) return { center: all.center, zoom: all.zoom };
+      const near = fitFrame(viewW() / viewH(), bands, new Set(view.lit));
+      return { center: near.center, zoom: Math.min(near.zoom, all.zoom * view.close) };
+    },
+    aim: aimPixel,
+    // light these buildings, one after another over so many seconds (null: the whole city again)
+    light(on, over = 0) {
+      if (!on?.length) { want.fill(1); wait.fill(0); fade = 0; marks.material.uniforms.uMarks.value = 0; return; }
+      if (shared.uFade.value === 0) focusAttr.fill(0); // (nothing's receded yet: they start as the rest do, and come out of it)
+      want.fill(0); wait.fill(0); fade = 1;
+      [...on].sort((a, b) => files[a].born - files[b].born).forEach((i, k) => { want[i] = 1; wait[i] = over * k / on.length; });
+      marks.material.uniforms.uMarks.value = on.length <= MARKS_UPTO && !cranes?.on.length ? 1 : 0; // (a crane's mark enough)
+      focusChanged();
+    },
+    // everything that's on its way somewhere gets a little nearer (cut: all the way)
+    step(dt, cut = false) {
+      let moved = false;
+      for (let i = 0; i < N; i++) {
+        const to = standing(i) && !(down[i] > 0) ? 1 : 0;
+        if (down[i] > 0) down[i] = cut ? 0 : down[i] - dt;
+        if (up[i] !== to) {
+          up[i] = cut ? to : to ? Math.min(1, up[i] + dt / 0.6) : Math.max(0, up[i] - dt / 0.45);
+          rise[i] = to ? Math.max(0, spring(up[i])) : up[i] * up[i];
+          moved = true;
+        }
+        if (wait[i] > 0 && !cut) { wait[i] -= dt; continue; }
+        const f = focusAttr[i];
+        if (f !== want[i]) {
+          if (want[i] && f === 0 && fade) heat[i] = 0.8;
+          focusAttr[i] = cut ? want[i] : f + Math.sign(want[i] - f) * Math.min(Math.abs(want[i] - f), dt / 0.35);
+        }
+      }
+      if (moved) shared.uMoved.value++;
+      if (work && shared.uWork.value < 1) shared.uWork.value = cut ? 0.55 : Math.min(1, shared.uWork.value + dt / work);
+      cranes?.update(shared.uTime.value, shared.uPx.value, i => rise[i]);
+      if (shared.uMove.value) {
+        shared.uMove.value += dt; shared.uMoved.value++;
+        if (cut || shared.uMove.value > MOVE.clear + MOVE.over + MOVE.fly) shared.uMove.value = 0;
+      }
+      const s = shared.uSnow.value;
+      if (s !== white) shared.uSnow.value = cut ? white : s + Math.sign(white - s) * Math.min(Math.abs(white - s), dt / fall);
+      if (!cut) shared.uIdle.value += dt * Math.min(1, s * 2);
+      // (a night left halfway round the world lifts before another falls)
+      const n = shared.uNight.value, left = shared.uTurn.value && !turning, deep = left ? 0 : dark;
+      if (n !== deep) shared.uNight.value = cut ? deep : n + Math.sign(deep - n) * Math.min(Math.abs(deep - n), dt / dusk);
+      if (left && !shared.uNight.value) shared.uTurn.value = 0;
+      const p = shared.uLamps.value;
+      if (p !== lamps && !turning) shared.uLamps.value = cut ? lamps : p + Math.sign(lamps - p) * Math.min(Math.abs(lamps - p), dt / waking);
+      const u = shared.uFade.value;
+      if (u !== fade) shared.uFade.value = cut ? fade : u + Math.sign(fade - u) * Math.min(Math.abs(fade - u), dt / 0.5);
+      if (!fade && shared.uFade.value === 0) focusAttr.fill(1);
+      focusChanged();
+    },
+    // night falls over so many seconds, with a light on in this share of the buildings (0: it's day again)
+    night(on, over = on ? 2.8 : 1.6, share = on) { dark = on ? 1 : 0; dusk = over; turning = false; if (on) shared.uLamps.value = lamps = share; },
+    // the lights go on, one building after another, until this share of them has one
+    wake(share, over) { lamps = share; waking = over / Math.max(share, 1e-3); },
+    // the night goes round: k, how far (null: the evening halfway across the city, and it stays there)
+    turn(share, k) {
+      turning = k === null || k < 1;
+      shared.uTurn.value = turning ? k ?? halfway() : 0; shared.uNight.value = dark = turning ? 1 : 0; shared.uLamps.value = lamps = share;
+    },
+    // it snows till the city's under it, and the traffic with it (0: it thaws)
+    snow(on, over = on ? 2.4 : 1.8) { white = on ? 1 : 0; fall = over; },
+    // moving day: they're all in place again at the end of it
+    move(view) { if (!shared.uMove.value) { studio?.moves?.(movesOf(view)); shared.uMove.value = 1e-3; } },
+    // The last page's: what the year put up goes up again, all of it in a couple of seconds, with the cranes on
+    // top; or the scaffolding goes round. (null: it's another page's turn, and all that's put away)
+    finale(view, cut = false) {
+      cranes?.set(view?.cranes);
+      if (view?.works) studio.works(view.works);
+      work = view?.works ? 6 : 0; shared.uWork.value = work ? 1e-3 : 0;
+      down.fill(0);
+      if (view?.raise && !cut) view.raise.forEach((i, k) => { down[i] = 0.5 + 1.9 * k / view.raise.length; });
+    },
+    play(frame) { story = frame; },
+    end() {
+      story = null;
+      document.body.classList.remove('in-review');
+      shared.uStory.value = 0; shared.uFade.value = 1; shared.uUntil.value = 9; shared.uMoved.value++; shared.uNight.value = 0; shared.uTurn.value = 0; shared.uSnow.value = 0; shared.uMove.value = 0;
+      shared.uWork.value = 0; cranes?.set(null);
+      studio?.raise?.(null);
+      shared.uFocus.value = keep.focus; shared.uLit.value = keep.lit; focusAttr.set(keep.on); marks.material.uniforms.uMarks.value = keep.marks; focusChanged();
+      heat.fill(0); setTimeline(keep.tl);
+      userMoved = keep.moved; controls.enabled = true;
+      // (as it was; or framed anew, in a window of another shape)
+      if (!userMoved && layout?.camera && (innerWidth !== keep.w || innerHeight !== keep.h)) { FIT = null; planCamera(layout.camera); }
+      else { camera.zoom = keep.zoom; camera.updateProjectionMatrix(); camera.position.copy(keep.pos); controls.target.copy(keep.target); camera.lookAt(keep.target); }
+      controls.update();
+      playing = keep.playing; syncPlay();
+    },
+  };
+  return stage;
+}
+const captureCity = (artW, artH, bands, view) => { const st = stageCity(artW, artH, bands, { view }); try { return st.still(); } finally { st.end(); } };
 
 // the deleted files come down in the order they went (they're last in files, sorted by when): the
 // next to go, as the timeline moves on
@@ -1558,6 +1880,7 @@ if (!REC) {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1);
     if (staged) return; // a share film is being shot: hold the live view
+    if (story) { story(dt); tick(dt); renderFrame(); return; }
     advance(dt);
     tick(dt);
     drawTrack();
@@ -1623,6 +1946,7 @@ async function record() {
   await Promise.race([
     (async () => {
       if (sheet && !sheet.dataset.done) await new Promise(r => { sheet.addEventListener('load', r); sheet.addEventListener('error', r); });
+      if (PIXEL) await Promise.all([400, 600].map(w => document.fonts.load(`${w} 20px 'Pixelify Sans'`, 'a57'))); // (its 5 and 7 are a face of their own: see index.html)
       await document.fonts.ready;
     })(),
     new Promise(r => setTimeout(r, 5000)),
@@ -1954,6 +2278,7 @@ async function record() {
 // for it to be posted back (&post=1). ?card=brand is the site's own picture, no repo named.
 const CARD = params.get('card');
 if (CARD && pix && layout) {
+  if (params.has('year')) await naming();
   // ?card=social is the site's own picture at GitHub's 1280×640 for the repository's social preview
   const social = CARD === 'social', brand = CARD === 'brand' || social;
   const format = social ? 'social' : CARD === 'brand' ? 'brand' : CARD === 'og' ? 'landscape' : CARD;
@@ -1968,8 +2293,13 @@ if (CARD && pix && layout) {
     .catch(err => { window.__card = `error: ${err?.message || err}`; if (params.get('post')) fail(err?.message || err); });
 }
 
-// a link to a year (?year=2024) opens on its card
-if (!CARD && !REC && params.has('year') && pix && layout && YEAR && lit < 0) openShare('year');
+if (YEAR && pix && layout) {
+  $('#year').textContent = `${YEAR} in review`; $('#year').hidden = false;
+  $('#year').onclick = () => { if (lit >= 0) focus(-1); openYear(); };
+}
+// a link to a year (?year=2024) opens on its review
+if (!CARD && !REC && params.has('year') && pix && layout && YEAR && lit < 0) openYear();
 
 // poke at the city from the console with ?debug
-if (params.has('debug')) window.__city = { px: PIXEL ? ART_PX : null, data, root, B, unit, camera, controls, setTimeline, focus, shared, bloom, scene, renderer, studio };
+if (params.has('debug')) window.__city = { px: PIXEL ? ART_PX : null, data, root, B, unit, camera, controls, setTimeline, focus, shared, bloom, scene, renderer, studio,
+  review: dt => { story(dt); tick(dt); renderFrame(); } }; // (one frame of the year in review, for checking it frame by frame)

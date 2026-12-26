@@ -72,7 +72,7 @@ function normalize(city) {
     files: Object.fromEntries(files.map(({ p, imp, b, m, ...f }) => [p, { ...f, imp: imp.map(i => paths[i]), ...whose(b, m) }])),
     gone: Object.fromEntries(gone.map(({ p, b, m, ...f }) => [p, { ...f, ...whose(b, m) }])),
     people: Object.fromEntries(people.map(([t, n, f, who]) => [typeof who === 'number' ? authors[who] : who, [t, n, paths[f] ?? null]])),
-    years: Object.fromEntries(Object.entries(years).map(([y, { w, ...v }]) => [y, { ...v, people: w.length }])),
+    years: Object.fromEntries(Object.entries(years).map(([y, { w, went, ...v }]) => [y, { ...v, people: w.length, ...(went && { went: went.map(([dir, ...on]) => `${dir} ${on.length}`) }) }])),
   };
 }
 
