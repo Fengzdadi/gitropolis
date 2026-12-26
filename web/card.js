@@ -27,7 +27,7 @@ export const FILM = {
 };
 export const canFilmVideo = () => typeof VideoEncoder === 'function' && typeof VideoFrame === 'function';
 // the web fonts' stylesheet loads without blocking the page (index.html marks it done): wait for it,
-// then for the pixel font itself (and its 5 and 7, a face of their own: see index.html), but never more than a few seconds (offline, there's no font to wait for)
+// then for the pixel font itself (and its 2, 5 and 7, a face of their own: see index.html), but never more than a few seconds (offline, there's no font to wait for)
 async function fontsReady() {
   const sheet = document.getElementById('webfonts'), t0 = performance.now();
   while (sheet && !sheet.dataset.done && performance.now() - t0 < 4000) await new Promise(r => setTimeout(r, 50));

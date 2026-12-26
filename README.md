@@ -236,7 +236,7 @@ Streets come from a distance field around the blocks, and cars, buses and boats 
 ## Known limits
 
 - Imports are found with regexes, not a parser, so some are missed.
-- The viewer's fonts come from Google Fonts; offline, the city still builds (three.js and d3-hierarchy ship in `web/vendor`) and the captions fall back to system fonts.
+- The viewer's fonts come from Google Fonts, but for the pixel one its captions are in, which is in the page. Offline, the city still builds (three.js and d3-hierarchy ship in `web/vendor`), and what's written on cards and films falls back to a system font.
 - The view is fixed at one isometric angle; rotation is planned.
 - gitropolis.dev draws public repos up to 600 MB; for anything else, run `npx gitropolis` on your own copy.
 
