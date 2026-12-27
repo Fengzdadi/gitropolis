@@ -307,6 +307,7 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   // far on the work is, 0..1 over all of them
   own.tWork = { value: new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType) };
   own.uWork = shared.uWork;
+  // (or are still being built, under its cranes: [0, how high it'll be, 2, how high it is so far])
   const vars = 'attribute float aId; uniform float uWork; uniform highp sampler2D tWork; uniform float uMove, uHop; uniform highp sampler2D tMove; uniform float uTimeline, uUntil, uLive, uEnd, uStory; uniform highp sampler2D tMeta; uniform sampler2D tState;';
   // (texelFetch reads the texel itself: no filtering or coordinate rounding between an id and its building)
   const grow = `
@@ -337,6 +338,11 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
         if (uMove >= mv.z) { transformed.xz += mv.xy * (1.0 - e); transformed.y += sin(e * 3.14159) * uHop; }
       }
     }
+    // (what's still to be built of it lies flat on top of what there is, whatever its shape: that's the deck)
+    if (uWork > 0.0) {
+      vec4 job = texelFetch(tWork, cell, 0);
+      if (job.z > 1.5) transformed.y = min(transformed.y, texelFetch(tMeta, cell, 0).x + job.w);
+    }
     transformed *= step(0.001, grow);`;
   // per-building live state (commit flash, focus) in a second small texture, looked up the same way
   const stateData = new Uint8Array(SW * SH * 4);
@@ -346,14 +352,15 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { uTimeline: shared.uTimeline, uUntil: shared.uUntil, uStory: shared.uStory, uFade: shared.uFade, uFocus: shared.uFocus, uLit: shared.uLit, uNight: shared.uNight, uTurn: shared.uTurn, uLamps: shared.uLamps, tState: { value: stateTex } }, own);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\n${vars} varying vec3 vState; uniform float uNight, uTurn, uLamps; varying float vUp, vFoot; varying vec2 vWork;\n${NIGHT_AT}`)
+      .replace('#include <common>', `#include <common>\n${vars} varying vec3 vState; uniform float uNight, uTurn, uLamps; varying float vUp, vFoot, vSite; varying vec2 vWork;\n${NIGHT_AT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grow}\nvState = texelFetch(tState, cell, 0).rgb;
         // night, in the year in review: this share of the buildings have someone up, spread evenly over
         // the city, and their lights come on one building after another
-        vUp = 0.0; vFoot = 0.0; vWork = vec2(0.0);
+        vUp = 0.0; vFoot = 0.0; vSite = 0.0; vWork = vec2(0.0);
         if (uWork > 0.0) {
           vec4 job = texelFetch(tWork, cell, 0);
-          if (job.z > 0.5) vWork = vec2(clamp((uWork * 1.9 - job.x) / 0.9, 0.0, 1.0), job.y);
+          if (job.z > 1.5) vSite = job.w;
+          else if (job.z > 0.5) vWork = vec2(clamp((uWork * 1.9 - job.x) / 0.9, 0.0, 1.0), job.y);
           vFoot = transformed.y - texelFetch(tMeta, cell, 0).x;
         }
         if (uNight > 0.0) {
@@ -403,6 +410,15 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
     u.value.needsUpdate = true;
   };
   mesh.userData.setWork = list => perBuilding(own.tWork, list); // [building, when its turn comes, its height]
+  // the buildings under the cranes: [{ i, h (its height), top (how high it's got) }]
+  let sites = '';
+  mesh.userData.setSites = list => {
+    const now = list.map(c => `${c.i} ${c.top.toFixed(3)}`).join();
+    if (now === sites) return;
+    if (list.some(c => own.tWork.value.image.data[c.i * 4 + 2] !== 2) || !list.length) perBuilding(own.tWork, list.map(c => [c.i, 0, c.h, 2, c.top]));
+    else { for (const c of list) own.tWork.value.image.data[c.i * 4 + 3] = c.top; own.tWork.value.needsUpdate = true; }
+    sites = now;
+  };
   // list: [building, dx, dz, when it sets off]
   mesh.userData.setMoves = list => perBuilding(own.tMove, list);
   mesh.customDepthMaterial = depth;

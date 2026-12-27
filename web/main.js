@@ -39,6 +39,7 @@ if (!params.get('style') && STYLE === 'chip') { params.set('style', STYLE); hist
 const NEON = STYLE === 'neon';
 const PIXEL = STYLE === 'pixel';
 // art-pixel size in screen pixels, and how far to zoom in (close-ups frame the city's landmark)
+const CARD = params.get('card'); // (just a share card: see the end)
 const PIXEL_SIZE = Math.max(1, Math.round((+params.get('px') || 1) * 4) / 4); // one art pixel per screen pixel unless ?px= asks for chunkier (quarter steps)
 const ZOOM = +params.get('zoom') || 1;
 const route = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(location.pathname);
@@ -210,8 +211,17 @@ const viewH = () => REC ? REC.h : innerHeight;
 // pixel art draws the city off screen and puts only a full-screen quad on the canvas: multisampling it
 // would cost a screen-sized buffer per sample and change no pixel
 const renderer = new THREE.WebGLRenderer({ antialias: !PIXEL, powerPreference: 'high-performance', preserveDrawingBuffer: !!REC });
-renderer.setPixelRatio(REC ? (PIXEL ? 1 : 1.5) : Math.min(devicePixelRatio, 2)); // 1.5x supersampling when filming (pixel art does its own)
-renderer.setSize(viewW(), viewH(), !REC);
+// Pixel art has the canvas at the screen's own pixels, all of them, on a phone with three to the point or
+// in a window zoomed to 125% as well: a canvas of any other size is stretched to fit, and every edge in it
+// goes soft. (It costs little: the city is drawn at the art's size, whatever the canvas's.)
+const sizeCanvas = () => {
+  const pr = REC ? (PIXEL ? 1 : 1.5) : Math.min(devicePixelRatio, PIXEL ? 4 : 2); // 1.5x supersampling when filming (pixel art does its own)
+  renderer.setPixelRatio(pr);
+  const whole = n => PIXEL && !REC ? (Math.ceil(n * pr - 1e-3) + 1e-3) / pr : n; // (no half a screen pixel left over)
+  renderer.setSize(whole(viewW()), whole(viewH()), !REC);
+  if (PIXEL) renderer.domElement.style.imageRendering = 'pixelated'; // (a zoomed window's sizes come out a hair off)
+};
+sizeCanvas();
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 document.body.prepend(renderer.domElement);
@@ -378,6 +388,7 @@ const shared = {
   uWork: { value: 0 }, // and on its last page: how far on the work on its buildings is
   uMove: { value: 0 }, // moving day: seconds since it began (0: it isn't)
   uPx: { value: 1 }, // world size of one art pixel (pixel style)
+  uFiner: { value: 1 }, // how many times finer than usual the art pixels are (see artPx)
   uWave: { value: 0 }, // water ripple clock; held still in static films, where moving water would bloat GIFs
   uFogColor: { value: FOG },
   uFogDensity: { value: fogDensity },
@@ -601,15 +612,15 @@ const marks = (() => {
     uniforms: { ...shared, uMarks: { value: 0 }, uArt: { value: PIXEL ? 1 : 0 }, uSize: { value: unit * 1.0 },
       uFill: { value: new THREE.Color('#f2c14e') }, uInk: { value: new THREE.Color('#14121c') } },
     depthTest: false, depthWrite: false, transparent: true,
-    vertexShader: GLSL_COMMON + `uniform float uMarks, uArt, uSize, uPx, uLit, uUntil; attribute vec2 aLife; attribute float aOn;
+    vertexShader: GLSL_COMMON + `uniform float uMarks, uArt, uSize, uPx, uFiner, uLit, uUntil; attribute vec2 aLife; attribute float aOn;
       void main(){
         bool up = uMarks > 0.5 && uLit > 0.5 && aOn > 0.5 && uTimeline >= aLife.x * 0.97 + 0.03 && (aLife.y > uUntil || uTimeline < aLife.y * 0.97);
         if (!up) { gl_Position = vec4(0., 0., -2., 1.); return; }
         // it floats a little above the roof, bobbing (pixel art: in whole art pixels)
         float bob = sin(uTime * 3.0 + position.x * 0.7) * 0.5 + 0.5;
-        vec3 p = position + vec3(0.0, uArt > 0.5 ? uPx * (14.0 + 2.0 * floor(bob * 3.0)) : uSize * (0.5 + bob * 0.3), 0.0);
+        vec3 p = position + vec3(0.0, uArt > 0.5 ? uPx * uFiner * (14.0 + 2.0 * floor(bob * 3.0)) : uSize * (0.5 + bob * 0.3), 0.0);
         vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.);
-        gl_PointSize = uArt > 0.5 ? 18.0 : uSize * uPixel / -mv.z; // (pixel art: each of its 9×9 pixels two art pixels wide)
+        gl_PointSize = uArt > 0.5 ? 18.0 * uFiner : uSize * uPixel / -mv.z; // (pixel art: each of its 9×9 pixels two art pixels wide)
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `uniform vec3 uFill, uInk;
@@ -844,10 +855,25 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(viewW(), viewH()), 0.7, 0.45
 composer.addPass(bloom);
 studio?.setupPost(bloom);
 // how big an art pixel is, in whole device pixels so pixels stay even
-const ART_PX = Math.max(1, Math.floor(PIXEL_SIZE * renderer.getPixelRatio() + 1e-6) / renderer.getPixelRatio());
-const pix = PIXEL ? createPixelPipeline(renderer, scene, camera, { pixel: ART_PX, pxUniform: shared.uPx, night: shared.uNight, turn: shared.uTurn, snow: shared.uSnow, time: shared.uTime }) : null;
+// A sharp screen has two or three of them to an art pixel. In a city of thousands that leaves a house
+// five art pixels, and nothing to be seen however close you look: there an art pixel is made of fewer, down
+// to one, so that a house has CLEAR of them across when the whole city's in view.
+const CLEAR = 14, wideOf = (() => { const w = B.slice(0, LIVE).filter(b => b.w > 0.01).map(b => (b.w + b.d) * Math.SQRT1_2).sort((a, b) => a - b); return w[w.length >> 1] || Infinity; })();
+let laboured = false; // (this machine can't keep up with that)
+const artPx = () => {
+  const pr = renderer.getPixelRatio(), most = Math.max(1, Math.floor(PIXEL_SIZE * pr + 1e-3));
+  if (REC || most === 1 || laboured || params.has('px')) return most;
+  const wide = viewW() > viewH(), { zoom } = fitFrame(viewW() / viewH(), { top: 0.1, bottom: 0.1, left: wide ? 0.28 : 0 });
+  const few = Math.sqrt(viewW() * viewH() * pr * pr / 8.5e6); // (nor more of them in all than a graphics card has room for)
+  return Math.min(most, Math.max(1, Math.ceil(few), Math.floor(wideOf * viewH() * pr * zoom / (2 * ISO_H) / CLEAR)));
+};
+// (how many times finer than usual: what's drawn so many art pixels big, an arrow or a snowflake, is as many times more of them)
+const finer = big => { shared.uFiner.value = Math.max(1, Math.floor(PIXEL_SIZE * renderer.getPixelRatio() + 1e-3)) / big; return big; };
+const ART_PX = PIXEL ? artPx() / renderer.getPixelRatio() : 1; // (in CSS pixels, for films and tests)
+const pix = PIXEL ? createPixelPipeline(renderer, scene, camera, { pixel: () => finer(artPx()), pxUniform: shared.uPx, finer: shared.uFiner, night: shared.uNight, turn: shared.uTurn, snow: shared.uSnow, time: shared.uTime }) : null;
 const cranes = pix && layout ? buildCranes(unit) : null; // (the year in review's: out of sight till then)
 if (cranes) scene.add(cranes.mesh);
+const craneScale = () => 1 + 0.4 * (shared.uFiner.value - 1); // (there's more of a crane to see, and it's nearer the size of the houses)
 const renderFrame = () => pix ? pix.render() : composer.render();
 composer.addPass(new OutputPass());
 
@@ -861,7 +887,7 @@ function fitWindow() {
   if (camera.isOrthographicCamera) { camera.left = -ISO_H * innerWidth / innerHeight; camera.right = -camera.left; }
   else camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  sizeCanvas();
   composer.setSize(innerWidth, innerHeight);
   shared.uPixel.value = renderer.getPixelRatio() * innerHeight * 0.5;
   pix?.resize();
@@ -1003,19 +1029,22 @@ async function openShare() {
 // the year in review, played in this same city. (Its code is fetched when it's first asked for)
 async function openYear() {
   const { year, capture, filename } = shareInfo();
+  // (the player for its music has to be made here, in the click, or Safari keeps it silent)
+  let ctx = null;
+  try { if (window.AudioContext && localStorage.getItem('gitropolis.sound') !== 'off') ctx = new AudioContext(); } catch { /* storage blocked, or no more players to be had: it can still be turned on */ }
   const { openStory } = await import('./story.js');
-  if (document.getElementById('year-story')) return;
+  if (document.getElementById('year-story')) return ctx?.close();
   // the address is the review's while it's up, so copying it from there shares the year too
   const was = location.href, here = new URL(was);
   for (const k of ['by', 'most']) here.searchParams.delete(k);
   here.searchParams.set('year', YEAR);
   history.replaceState(history.state, '', here);
-  const story = openStory({ year, capture, filename, stage: yearStage(),
+  const story = openStory({ year, capture, filename, stage: yearStage(), ctx,
     closed: () => history.replaceState(history.state, '', was),
     // (only where any repo can be asked for: a city scanned here is the only one its server has)
     next: route && (typed => pageOf(typed, true)) });
   // (and so do the logins the site found: more of the people come with a face of their own)
-  logins.then(() => { for (const p of year.folk) p.login ??= known.get(authors.indexOf(p.name))?.login; return loadFaces(year.folk); });
+  logins.then(got => { for (const p of year.folk) p.login ??= got?.[p.c] ?? known.get(authors.indexOf(p.name))?.login; return loadFaces(year.folk); });
   // (its name is on the last page, so it has the length of the telling to get here)
   naming().then(() => { yearPreview(); if (given) { Object.assign(year, called(year, given)); story.renamed(); } });
 }
@@ -1089,10 +1118,16 @@ function lastView(y, pages) {
   if (!studio?.works || pages.some(p => ACTED.includes(p.id))) return plain;
   const up = i => files[i].born < y.to && !(files[i].gone && files[i].died < y.to), all = files.map((_, i) => i).filter(up);
   if (['founding', 'rebuilding', 'boom', 'building'].includes(y.kind)) {
-    // (on the tallest of them, and not two on one corner)
-    const h = studio.heights, at = [];
-    for (const i of all.filter(i => files[i].born >= y.from).sort((a, b) => h[b] - h[a]))
-      if (at.length < CRANES && at.every(c => Math.hypot(c.x - B[i].x, c.z - B[i].z) > Math.max(unit * 2.4, SIZE * 0.07))) at.push({ i, x: B[i].x, z: B[i].z, y: B[i].y || 0, h: h[i] });
+    // (on the tallest of them, and not two on one corner; nor on the desert's needle, which has nowhere to
+    // stand one. And of those about as tall round there on the one in front, where it's seen it isn't finished)
+    const h = studio.heights, at = [], apart = Math.max(unit * 2.4, SIZE * 0.11), far = (a, b) => Math.hypot(B[a].x - B[b].x, B[a].z - B[b].z);
+    const can = all.filter(i => files[i].born >= y.from && !(layout.kind === 'desert' && i === studio.hub)).sort((a, b) => h[b] - h[a]), free = i => at.every(c => far(c.i, i) > apart);
+    for (const k of can) {
+      if (at.length === CRANES) break;
+      if (!free(k)) continue;
+      const i = can.reduce((best, j) => h[j] > h[k] * 0.75 && B[j].x + B[j].z > B[best].x + B[best].z && far(j, k) < apart * 0.6 && free(j) ? j : best, k);
+      at.push({ i, x: B[i].x, z: B[i].z, y: B[i].y || 0, h: h[i], w: B[i].w, d: B[i].d, rot: B[i].rot || 0 });
+    }
     return at.length ? { ...plain, cranes: at, raise: all.filter(i => files[i].born >= y.from) } : plain;
   }
   const busy = new Set(commits.filter(c => c[0] >= y.from && c[0] < y.to).flatMap(c => c.slice(1))), on = all.filter(i => busy.has(i) || files[i].born >= y.from);
@@ -1212,7 +1247,7 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
     until: shared.uUntil.value, story: shared.uStory.value, fade: shared.uFade.value, night: shared.uNight.value, lamps: shared.uLamps.value, turn: shared.uTurn.value, snow: shared.uSnow.value, move: shared.uMove.value, work: shared.uWork.value, cranes: cranes?.on };
   // (halfway through the work: some of it done, some of it still to come)
   if (view?.works) studio.works(view.works);
-  shared.uWork.value = view?.works ? 0.55 : 0;
+  shared.uWork.value = view?.works ? 0.55 : view?.cranes ? 1 : 0;
   cranes?.set(view?.cranes);
   if (view?.moving) studio?.moves?.(movesOf(view));
   shared.uMove.value = view?.moving ?? 0;
@@ -1240,7 +1275,10 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
   if (view) { shared.uFocus.value = -1; shared.uLit.value = 0; if (view.lit?.length) lightThese(view.lit); if (view.cranes) marks.material.uniforms.uMarks.value = 0; }
   if (shared.uHover) shared.uHover.value = -1;
   // (and the pixel city's per-building state brought up to date: a card drawn headless has had no frame yet)
-  const calm = () => { heat.fill(0); buildings.geometry.attributes.aHeat.needsUpdate = true; studio?.update?.(); cranes?.update(shared.uTime.value, (camera.top - camera.bottom) / camera.zoom / artH); };
+  // (a still of a city whose houses would be a few pixels each is drawn twice as fine, as on the page. But not
+  // the hosted site's link previews: they're drawn without a graphics card)
+  const m = !signs && !hold && CARD !== 'og' && wideOf * artH * camera.zoom / (2 * ISO_H) < CLEAR ? 2 : 1;
+  const calm = () => { heat.fill(0); buildings.geometry.attributes.aHeat.needsUpdate = true; studio?.update?.(); cranes?.update(shared.uTime.value, (camera.top - camera.bottom) / camera.zoom / artH / m * craneScale()); studio?.sites?.(cranes?.on); };
   return {
     // the finished city, no commit flashes
     // (or as it stood on a day before. A building takes a moment of the timeline to go up, so the clock
@@ -1248,7 +1286,9 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
     still() {
       const over = view ? t01(view.until) : 1;
       if (over < 1) shared.uUntil.value = over;
-      setTimeline(over < 0 ? 0 : over < 1 ? over * 0.97 + 0.03 : 1); calm(); return pix.capture(artW, artH);
+      setTimeline(over < 0 ? 0 : over < 1 ? over * 0.97 + 0.03 : 1);
+      const was = shared.uFiner.value; shared.uFiner.value = m;
+      try { calm(); return pix.capture(artW * m, artH * m); } finally { shared.uFiner.value = was; }
     },
     // a film: rewind, then each frame moves the telling on to u (0..1) and lets dt seconds pass. (The
     // history is as far on as the telling, but in a film of the people: that one keeps their pace.)
@@ -1352,7 +1392,8 @@ function yearStage() {
       }
       if (moved) shared.uMoved.value++;
       if (work && shared.uWork.value < 1) shared.uWork.value = cut ? 0.55 : Math.min(1, shared.uWork.value + dt / work);
-      cranes?.update(shared.uTime.value, shared.uPx.value, i => rise[i]);
+      cranes?.update(shared.uTime.value, shared.uPx.value * craneScale(), i => rise[i]);
+      studio?.sites?.(cranes?.on);
       if (shared.uMove.value) {
         shared.uMove.value += dt; shared.uMoved.value++;
         if (cut || shared.uMove.value > MOVE.clear + MOVE.over + MOVE.fly) shared.uMove.value = 0;
@@ -1387,9 +1428,10 @@ function yearStage() {
     // The last page's: what the year put up goes up again, all of it in a couple of seconds, with the cranes on
     // top; or the scaffolding goes round. (null: it's another page's turn, and all that's put away)
     finale(view, cut = false) {
+      for (const c of view?.cranes ?? []) c.since = null; // (what they stand on is where it was when they came)
       cranes?.set(view?.cranes);
       if (view?.works) studio.works(view.works);
-      work = view?.works ? 6 : 0; shared.uWork.value = work ? 1e-3 : 0;
+      work = view?.works ? 6 : 0; shared.uWork.value = work ? 1e-3 : view?.cranes ? 1 : 0;
       down.fill(0);
       if (view?.raise && !cut) view.raise.forEach((i, k) => { down[i] = 0.5 + 1.9 * k / view.raise.length; });
     },
@@ -1802,10 +1844,11 @@ let ghTired = false; // GitHub said no more for now
 // On the hosted site everyone's login comes at once, from the site (it has GitHub's answers for this
 // city: the Worker's faces()), and GitHub is only asked about someone it couldn't say anything of
 const avatarOf = login => `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=64`;
-let told = !route || params.has('card') || !faces.some(f => f && !f.u);
+let told = !route || params.has('card') || !(faces.some(f => f && !f.u) || data.people?.some(p => p[5]));
 const logins = told ? Promise.resolve() : fetch(`/api/faces/${route[1]}/${route[2]}`).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(got => {
   faces.forEach((f, k) => { if (f && !f.u && f.c in got) known.set(k, got[f.c] && { login: got[f.c], img: avatarOf(got[f.c]) }); });
   told = true;
+  return got;
 });
 // (ask: false never asks GitHub, only says what's known already)
 function whoIs(k, ask = true) {
@@ -1909,10 +1952,15 @@ function tick(dt) {
 
 if (!REC) {
   const clock = new THREE.Clock();
-  let shown = false;
+  let shown = false, watched = 0, late = 0;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1);
     if (staged) return; // a share film is being shot: hold the live view
+    // (two frames in three slower than thirty a second, for three seconds on end: back to the usual art pixels)
+    if (shared.uFiner.value > 1 && !document.hidden) {
+      watched++; if (dt > 0.034) late++;
+      if (watched >= 90) { if (late > 60) { laboured = true; pix.resize(); } watched = late = 0; }
+    }
     if (story) { story(dt); tick(dt); renderFrame(); return; }
     advance(dt);
     tick(dt);
@@ -2135,7 +2183,7 @@ async function record() {
     const now = mob && crowdAt(told), signs = pixelSigns();
     const taken = now && now.done ? since++ / REC.fps - 0.5 : -1; // seconds since the photo was taken
     if (now) {
-      g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(now.n, 1 / REC.fps, taken), 0, REC.h - footH, gather.w * ART_PX, footH);
+      g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(now.n, 1 / REC.fps, taken), 0, REC.h - gather.tall * ART_PX, gather.w * ART_PX, gather.tall * ART_PX);
       drawSigns(g, now.signs.map(s => ({ p: s.p, x: s.x * REC.w, y: s.y * REC.h })), { W: REC.w, H: REC.h - footH, m: 24 * S, fs: Math.round(16 * S), font: HUD_FONT, art: ART_PX,
         reserved: [...reserved, ...signs.boxes], over: signs.draw });
     } else signs.draw();
@@ -2309,7 +2357,6 @@ async function record() {
 // ?card=og|landscape|square|story|brand: just the share card. The hosted site's link previews open a
 // city as ?card=og in a headless browser and take the PNG from window.__card; the CLI's --card asks
 // for it to be posted back (&post=1). ?card=brand is the site's own picture, no repo named.
-const CARD = params.get('card');
 if (CARD && pix && layout) {
   if (params.has('year')) await naming();
   // ?card=social is the site's own picture at GitHub's 1280×640 for the repository's social preview

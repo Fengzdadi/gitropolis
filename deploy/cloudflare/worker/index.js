@@ -326,7 +326,7 @@ async function faces(owner, repo, env, ctx) {
     // (a city just scanned is on the visitor's screen a moment before it's in R2)
     for (let i = 0; !known && i < 4; i++) { await sleep(1000); known = await people(env, info); }
     if (!known) return none(404);
-    const commits = known.commits.slice(0, FACES).filter(c => /^[0-9a-f]{7,64}$/.test(c ?? '')), parts = [];
+    const commits = [...known.commits, ...(known.others ?? [])].slice(0, FACES).filter(c => /^[0-9a-f]{7,64}$/.test(c ?? '')), parts = [];
     for (let i = 0; i < commits.length; i += 100) parts.push(commits.slice(i, i + 100));
     const logins = Object.assign({}, ...await Promise.all(parts.map(part => loginsOf(info, part, env))));
     ctx.waitUntil(putJSON(env, facesKey(info), logins));
@@ -392,7 +392,8 @@ async function forget(env, info) {
 // link to one person's part is checked against it without reading the whole city
 const peopleKey = info => `meta/v${SCANNER}/${info.full.toLowerCase()}/${info.sha}.people.json`;
 async function savePeople(env, info, city) {
-  const known = { authors: city.authors || [], commits: (city.authors || []).map((a, k) => city.faces?.[k]?.c ?? null) };
+  const known = { authors: city.authors || [], commits: (city.authors || []).map((a, k) => city.faces?.[k]?.c ?? null),
+    others: (city.people || []).flatMap(p => p[5] ? [p[5]] : []) }; // (those who built nothing that has their name on it: only the year in review shows them)
   await putJSON(env, peopleKey(info), known);
   return known;
 }

@@ -18,14 +18,14 @@ function listen(year, pages) {
   for (const [key, [id, travel, hold]] of pages.entries()) {
     for (let t; (t = tune.time(n)) < t0 + travel + hold; n++) {
       const there = t - t0 - travel, runs = there < 0 && ['day', 'top'].includes(id);
-      const { notes, open } = step(n, { key, id, there, runs, done: Math.min(1, (t - t0) / travel), commits: runs ? year.commits / 60 : 0, card: there - 1.7 });
-      out.push(...notes.map(x => ({ ...x, t, id, there, open })));
+      const { notes, open } = step(n, { key, id, there, runs, done: Math.min(1, (t - t0) / travel), commits: runs ? year.commits / 60 : 0, card: there - 1.7, nth: key, of: pages.length - 1 });
+      out.push(...notes.map(x => ({ ...x, t, n, id, there, open, nth: key })));
     }
     t0 += travel + hold;
   }
   return { tune, notes: out };
 }
-const ALL = [['opening', 2.6, 3.6], ['day', 6.4, 4], ['top', 4, 4], ['gap', 1.9, 4], ['night', 1.9, 4], ['run', 1.9, 4], ['once', 1.9, 4], ['record', 1.9, 4], ['weekend', 1.9, 4], ['people', 1.9, 5.8], ['verdict', 1.9, 30]];
+const ALL = [['opening', 2.6, 3.6], ['day', 6.4, 4], ['top', 4, 4], ['gap', 1.9, 4], ['night', 1.9, 4], ['run', 1.9, 4], ['once', 1.9, 4], ['record', 1.9, 4], ['weekend', 1.9, 4], ['people', 1.9, 7.6], ['verdict', 1.9, 30]];
 
 // ---- every voice can be sounded, on a player that only listens
 const param = () => new Proxy({ value: 0 }, { get: (o, k) => k in o ? o[k] : (...a) => { if (!a.every(Number.isFinite)) throw new Error(`${String(k)}(${a})`); if (k === 'exponentialRampToValueAtTime' && a[0] <= 0) throw new Error('a fall to nothing'); }, set: (o, k, v) => { if (!Number.isFinite(v)) throw new Error(`${String(k)} = ${v}`); o[k] = v; return true; } });
@@ -67,6 +67,24 @@ const year = yearFor('flask', 'paris', 'steady', 51), ids = l => new Set(l.notes
 check(!listen(year, [['people', 1.9, 0.3], ['weekend', 1.9, 6]]).notes.some(n => n.id === 'weekend' && n.part === 'clap'), 'they cheer on the page after');
 check(!ids(listen(year, [['people', -5, 9]])).has('clap'), 'they cheer when the sound comes on after they did');
 check(ids(listen(year, [['verdict', 1.9, 8], ['weekend', 1.9, 4]])).has('lead'), 'turned back from the last page, it stays silent');
+
+// ---- a quiet year has no drums; in a boom year they come in one at a time, and are all there by the end
+const DRUMS = ['kick', 'snare', 'hat', 'ride', 'crash', 'steam'];
+for (const city of Object.keys(CITY_PHRASE)) {
+  const hushed = listen(yearFor('flask', city, 'quiet', 9), ALL), quiet = ids(hushed);
+  check(!hushed.notes.some(n => n.id !== 'verdict' && n.id !== 'night' && (['motor', 'tuba'].includes(n.voice) || n.voice === 'bass' && n.len > hushed.tune.step * 4)), `${city}: something drones through a quiet year`);
+  check(!DRUMS.some(d => quiet.has(d)) && ['bass', 'lead', 'pad'].every(p => quiet.has(p)), `${city}: a quiet year has ${[...quiet]}`);
+  for (const pages of [ALL, [ALL[0], ALL[1], ALL[2], ALL[9], ALL[10]], [ALL[0], ALL[1], ALL[9], ALL[10]], [ALL[0], ALL[1], ALL[10]], [ALL[0], ALL[10]]]) {
+    const { tune, notes } = listen(yearFor('flask', city, 'boom', 900), pages), first = p => notes.find(n => n.part === p && n.nth > 0 && !(n.part === 'kick' && n.id === 'day' && Math.abs(n.there) < 0.4))?.t ?? Infinity, last = pages.length - 2;
+    if (last) check(first('bass') < first('hat') && first('hat') < first('kick') && first('kick') < first('snare') && first('snare') < Infinity, `${city}: a boom year's band comes in out of turn, over ${pages.length} pages`);
+    if (last > 1) check(notes.some(n => n.nth === last && n.part === 'soft') && notes.some(n => n.nth === last && n.part === 'clap' && n.there < 3), `${city}: a boom year isn't full by the end, over ${pages.length} pages`);
+    // (as many of them as it takes to hear it grow)
+    const parts = i => new Set(notes.filter(n => n.nth === i && !['plink', 'crash', 'hammer', 'tick', 'wind', 'cricket'].includes(n.part)).map(n => n.part)).size;
+    if (last > 1) check(parts(last) > parts(1), `${city}: ${parts(1)} play on the first page and ${parts(last)} on the last`);
+  }
+}
+// turned back, it thins out; and with the sound turned on late, whoever should be in by then is
+check(!listen(yearFor('flask', 'paris', 'boom', 900), [['opening', 0, 1], ['day', 6.4, 4], ['top', 4, 4]]).notes.some(n => n.nth === 1 && n.part === 'comp'), 'the guitar is in too soon');
 
 if (failed.length) { for (const f of [...new Set(failed)].slice(0, 30)) console.error(`✗ ${f}`); console.error(`${failed.length} in all`); process.exit(1); }
 console.log(`music: ${Object.keys(CITY_PHRASE).length} cities, ${Object.keys(BANDS).length} bands, ${band.names.length} voices, ${years} years in tune`);

@@ -726,10 +726,11 @@ export async function scanRepo(repo, { maxCommits = 20000, name, ask } = {}) {
     // how many they made, the file they began at (-1: none that's here), and who they are: their place
     // in authors or, when no building names them, their name. Then their GitHub login, when faces
     // doesn't have it: the one their email gives or, failing that, the one GitHub gave when asked
-    // (askedOf) or a likely one (pulledFrom)
+    // (askedOf) or a likely one (pulledFrom). And for someone no building names and no login either (null),
+    // a commit of theirs, as in faces: they've a face too
     people: came.map(([a, fc]) => {
       const own = builder.has(a), u = own ? !fc.u && likely.get(a) : fc.u ?? likely.get(a);
-      return [fc.t[0], fc.n, began.get(a) ?? -1, own ? builder.get(a) : a, ...(u ? [u] : [])];
+      return [fc.t[0], fc.n, began.get(a) ?? -1, own ? builder.get(a) : a, ...(u ? [u] : own ? [] : [null, fc.c])];
     }),
     // each year with a commit in it: how many commits (merges aside), by month, and who made one, by
     // place in people (w); how many of the buildings that stood when it began were worked on (o), and

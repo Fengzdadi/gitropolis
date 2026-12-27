@@ -270,7 +270,7 @@ function layout(g, format, info, { W, H, full, scale, people }) {
     // signs: [{ p, x, y }], who is being named, each sign's spot a share of the frame; last: the last
     // look; cheer: the seconds since the photo was taken; flash: how bright the camera's flash is, 0..1)
     paint = (date, now) => {
-      if (crowd && now) { g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(now.n, now.dt, now.cheer), 0, H - footH, W, footH); }
+      if (crowd && now) { g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(now.n, now.dt, now.cheer), 0, H - gather.tall * art, W, gather.tall * art); }
       if (date) { // films: the date ticks along in the top corner
         panel(W - M - dw, M, dw, dh);
         text(date, W - M - z(14), M + z(14) + dp * 0.85, dp, INK, 600, 'right');
@@ -514,7 +514,7 @@ export async function drawPage(format, year, page, capture, { k = 2 } = {}) {
   g.scale(k, k);
   const { bands, paint, gather, footH } = layout(g, format, { annual: year, page }, { W, H });
   blit(g, capture(Math.round(W * k / 2), Math.round(H * k / 2), bands, page.view), W, H);
-  if (gather) { g.imageSmoothingEnabled = false; g.drawImage(gather.upTo(year.folk.length), 0, H - footH, W, footH); }
+  if (gather) { g.imageSmoothingEnabled = false; const tall = footH * gather.tall / gather.h; g.drawImage(gather.upTo(year.folk.length), 0, H - tall, W, tall); }
   paint();
   return out;
 }

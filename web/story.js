@@ -3,7 +3,7 @@
 // thing worth seeing to the next: the busiest day, the building worked on most, everyone who was there,
 // and last what kind of year it was. Nothing cuts: each page starts from where the one before left the
 // camera, the clock and the lights. Any page can be saved or shared as a picture of its own.
-// Music goes with it for whoever turns the sound on: it starts out silent, and what's saved or shared has none.
+// Music goes with it, unless it's turned off; what's saved or shared has none.
 // (What the pages say: year.js. How the pictures look: card.js. The city's side of it: main.js's yearStage.
 // The music: tune.js and band.js.)
 import { drawPage, yearWords, FORMATS } from './card.js';
@@ -12,10 +12,11 @@ import { tr } from './words.js';
 import { canvasPNG } from './png.js';
 import { gatheringOf, loadFaces } from './people.js';
 
-const HOLD = { opening: 3.6, people: 5.8 }, USUAL = 4; // how long a page stays, once it's there
+const HOLD = { opening: 3.6, people: 7.6 }, USUAL = 4; // how long a page stays, once it's there
 const TOP = 44, FOOT = 56, NEXT = 56; // the bars over the city, and on the last page the row over the lower one, in pixels (as index.html has them)
 const M = 36, PANEL = 384; // the panel, in its design's units (as card.js has the card's)
 const ARRIVE = 2.4, CHEER = 3.6; // the people: they've all set off by, and the cheer goes round at
+const MEET = CHEER + 1.3, STAY = 2.8; // whoever did the most is introduced at; and how long the telling waits when someone's been poked
 const BACK = 2.6; // the long quiet: when it's said that somebody came back
 const TURN = 4.4; // round the clock: how long the night takes to go round
 const ASK = 1.7; // how long the last page keeps its question up
@@ -25,15 +26,16 @@ const ease = k => k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2, out = k => 1 
 const steady = (k, r = 0.2) => k < r ? k * k / (2 * r) / (1 - r) : k > 1 - r ? 1 - (1 - k) ** 2 / (2 * r) / (1 - r) : (k - r / 2) / (1 - r);
 
 // year: main.js's yearInfo; stage: its yearStage; capture: the city as a picture; closed: called once it's
-// over; next: where the review of the repo someone typed is, or null (none: nobody's asked for one)
-export function openStory({ year, capture, filename, stage, closed, next }) {
+// over; ctx: the player for its sound, made in the click that opened it, or Safari keeps it silent (none:
+// it's to start out silent); next: where the review of the repo someone typed is, or null (none: nobody's asked for one)
+export function openStory({ year, capture, filename, stage, closed, ctx, next }) {
   const { pages } = year, calm = matchMedia('(prefers-reduced-motion: reduce)').matches, was = document.activeElement;
   const box = document.createElement('div');
   box.id = 'year-story'; box.tabIndex = -1;
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', `${year.year} ${tr('in review', '年度回顾')}`);
-  box.innerHTML = `<div class="ys-top"><div class="ys-bars">${pages.map(() => '<i><b></b></i>').join('')}</div>
+  box.innerHTML = `<div class="ys-top"><div class="ys-bars">${pages.map(() => '<i><b></b></i>').join('')}<u></u></div>
       <button data-a="sound" class="ys-sound" aria-pressed="false" hidden></button><button data-a="pause" aria-label="${tr('Pause', '暂停')}">❚❚</button><button data-a="close" aria-label="${tr('Close', '关闭')}">×</button></div>
-    <canvas class="ys-lawn"></canvas>
+    <canvas class="ys-lawn"></canvas><p class="ys-name"></p>
     <div class="ys-panel" aria-hidden="true"><div class="ys-in"><p class="ys-head"></p><p class="ys-kick"></p><p class="ys-big"></p><div class="ys-track" hidden><div class="ys-months">${year.months.map((n, i) => `<div><i style="height:${n ? Math.max(6, n / Math.max(...year.months) * 100) : 0}%"></i><span>${tr('JFMAMJJASOND'[i], i + 1)}</span></div>`).join('')}</div><b></b></div><div class="ys-lines"></div></div></div>
     <button class="ys-go back" aria-label="${tr('Previous page', '上一页')}"></button><button class="ys-go" aria-label="${tr('Next page', '下一页')}"></button>
     ${next ? `<form class="ys-next"><label for="ys-repo">${tr('and yours?', '你的仓库呢？')}</label><input id="ys-repo" placeholder="owner/repo" autocomplete="off" autocapitalize="off" spellcheck="false"><button>${tr('play it', '看回顾')}</button></form>` : ''}
@@ -41,29 +43,51 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
       <button data-a="share" hidden>${tr('share…', '分享…')}</button><button data-a="save">${tr('save image', '保存图片')}</button><button data-a="copy">${tr('copy image', '复制图片')}</button><button data-a="link">${tr('copy link', '复制链接')}</button></div>
     <div class="ys-say" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>`;
   document.body.append(box);
-  const $ = s => box.querySelector(s), bars = [...box.querySelectorAll('.ys-bars b')], panel = $('.ys-panel'), lawn = $('.ys-lawn'), lg = lawn.getContext('2d');
+  const $ = s => box.querySelector(s), bars = [...box.querySelectorAll('.ys-bars b')], strip = $('.ys-bars'), knob = $('.ys-bars u'), panel = $('.ys-panel'), lawn = $('.ys-lawn'), lg = lawn.getContext('2d'), sign = $('.ys-name');
   const track = $('.ys-track'), months = [...box.querySelectorAll('.ys-months div')], line = $('.ys-track b');
   $('.ys-head').textContent = `${year.owner ? `${year.owner}/` : ''}${year.repo} · ${year.year}`;
   loadFaces(year.folk).catch(() => {}); // (they're a while off yet; whoever has no face by then has one drawn)
 
   // ---- what the window has room for
   // (foot: what the last page's words end above. Beside the city they're clear of whose is next; over it they aren't)
-  let wide, u, W, H, foot, gather, words = null, wordsFor = 0;
+  let wide, u, W, H, long, foot, gather, words = null, wordsFor = 0;
   function measure() {
     const rh = innerHeight - TOP - FOOT;
     wide = innerWidth / rh > 0.95;
     foot = FOOT + (next && !wide ? NEXT : 0);
     u = wide ? Math.min(rh / 630, innerWidth / 900) : innerWidth / 1080;
-    W = innerWidth / u; H = rh / u;
+    W = innerWidth / u; H = rh / u; long = strip.clientWidth;
     // (standing up, the design's type is 1.7 times as big: see card.js)
     box.style.setProperty('--u', `${wide ? u : u * 1.7}px`);
     Object.assign(panel.style, { left: `${M * u}px`, top: `${TOP + (wide ? M : M * 0.6) * u}px`, width: `${(wide ? PANEL : 1080 - M * 2) * u}px` });
     const fresh = year.newcomers && !year.founded ? new Set(year.folk.filter(p => p.t >= year.from && p.t < year.to)) : null;
     gather = year.folk.length ? gatheringOf(year.folk, innerWidth, Math.round(rh * (wide ? 0.42 : 0.36)), Math.round(Math.min(72, rh * 0.11)), fresh) : null;
-    if (gather) { lawn.width = gather.w; lawn.height = gather.h; lawn.style.width = `${gather.w}px`; lawn.style.height = `${gather.h}px`; }
+    if (gather) { lawn.width = gather.w; lawn.height = gather.tall; lawn.style.width = `${gather.w}px`; lawn.style.height = `${gather.tall}px`; }
+    met = -1; sign.classList.remove('on');
     shownText = '';
     write();
   }
+  // Anyone on the lawn can be met: a sign goes up over them with their name and what they did here (all of it
+  // counted: see kitsOf for what they've brought), and when they've been poked, they jump. i: who (-1: nobody)
+  let met = -1, visit = 0; // visit: how many seconds more the telling waits
+  function meet(i, poked = false) {
+    if (poked && i >= 0 && !calm) gather.poke(i);
+    if (i === met) return;
+    met = gather.marked = i;
+    sign.classList.toggle('on', i >= 0);
+    if (i < 0) return;
+    const p = year.folk[i], { hat } = gather.kits[i], n = p.n.toLocaleString('en'), file = p.began?.p.split('/').at(-1), at = gather.head(i);
+    const did = [hat === 'crown' ? tr(`${n} commits, the most of anyone`, `一共 ${n} 次提交，最多的一位`) : tr(`${n} commit${p.n === 1 ? '' : 's'} in all`, `一共 ${n} 次提交`),
+      p.first ? tr('the first to come', '第一个来的') : file && tr(`began at ${file}`, `从 ${file} 开始`)].filter(Boolean);
+    sign.replaceChildren(...[p.name, ...did].map((s, k) => { const el = document.createElement(k ? 'span' : 'b'); el.textContent = s; return el; }));
+    const half = sign.offsetWidth / 2, x = Math.min(innerWidth - half - 8, Math.max(half + 8, at.x));
+    Object.assign(sign.style, { left: `${Math.round(x - half)}px`, bottom: `${Math.round(FOOT + gather.tall - at.y + at.jump + 6)}px` });
+    sign.style.setProperty('--up', `${Math.round(at.jump + 6)}px`); // (its post is as long as they jump high: they never go behind it)
+    sign.style.setProperty('--post', `${Math.round(Math.min(half * 2 - 12, Math.max(8, at.x - x + half)))}px`);
+    if (poked) $('.ys-say').textContent = `${p.name}: ${did.join(', ')}`;
+  }
+  // who's under the pointer
+  const under = e => green < 1 || !gather || pages[at].id !== 'people' ? -1 : gather.who(e.clientX, e.clientY - (innerHeight - FOOT - gather.tall));
   // the last page's words, drawn ahead
   function write() {
     const rh = innerHeight - TOP - foot, mine = ++wordsFor;
@@ -127,6 +151,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
   // ---- the telling
   // t: seconds into the page; travel: how many of them it takes to get there
   let at = -1, t = 0, travel = 0, from = null, to = null, warp = null, gain = 0, curve = ease, done = {}, spun = 0, green = 0;
+  let begin = null, drag = false; // where it all set off from; and someone has hold of the bar
   let format = innerWidth < innerHeight ? 'story' : 'landscape', paused = false, held = false, ended = false, turns = 0, stopped = 0;
   // from one time to another, mostly by the calendar and a little by the work done: it lingers where
   // there's something to see, but never so that the months rush by after
@@ -142,19 +167,22 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
       return h;
     } };
   }
-  function go(i) {
+  // (anew: as if it had been told up to here, not from wherever the city happens to be: see seek)
+  const end = page => ({ ...shot(page), at: Math.min(page.view.until - 1, year.end) });
+  function go(i, anew = false) {
     if (i < 0 || i >= pages.length) return;
-    const page = pages[i], first = at < 0, back = i < at;
+    const page = pages[i], first = at < 0 || anew && !i, back = !anew && i < at;
     // (turned while the camera's still on its way, it's already moving: it doesn't stop to set off again)
-    curve = !first && t < travel ? out : ease;
-    from = { ...stage.view, at: stage.at };
-    to = { ...shot(page), at: Math.min(page.view.until - 1, year.end) };
+    curve = !first && !anew && t < travel ? out : ease;
+    from = !anew ? { ...stage.view, at: stage.at } : i ? end(pages[i - 1]) : begin;
+    begin ??= from;
+    to = end(page);
     warp = warpOf(from.at, to.at);
     const days = Math.abs(to.at - from.at) / 86400;
     travel = calm ? 0 : first ? 2.6 : back ? 1.2 : days > 2 ? Math.min(6.4, 2.8 + days / 365 * 5) : Math.abs(Math.log(to.zoom / from.zoom)) < 0.01 ? 0.7 : 1.9; // (nowhere to go: straight to it)
     gain = first ? 0 : Math.min(0.8, 12 / (warp.n / Math.max(1, travel) || 1)); // (busier: each one dimmer)
-    at = i; t = 0; done = {}; spun = 0; turns++;
-    if (page.id !== 'verdict') { words?.canvas.classList.remove('on'); $('.ys-next')?.classList.remove('on'); }
+    at = i; t = 0; done = {}; spun = 0; visit = 0; turns++;
+    if (page.id !== 'verdict' || anew) { shownText = ''; words?.canvas.classList.remove('on'); $('.ys-next')?.classList.remove('on'); }
     if (page.id !== 'top') stage.light(null);
     stage.finale(null);
     if (!page.view.snow) stage.snow(0);
@@ -163,7 +191,16 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     $('.ys-say').textContent = page.id === 'verdict' ? '' : tr(`${page.kicker}: ${page.big}. ${page.lines.join(' ')}`, `${page.kicker}：${page.big}。${page.lines.join('')}`);
     if (calm) { stage.clock(to.at); stage.aim(to.center, to.zoom); stage.step(0, true); }
   }
-  const once = (what, when, run) => { if (when && !done[what]) { done[what] = true; run(); } };
+  // The bar can be taken hold of: to any moment of any page (f: how far through it, 0..1). What a page has
+  // set going by then is set going again, and what it hadn't yet is put away.
+  const lasts = () => travel + (HOLD[pages[at].id] ?? USUAL);
+  function seek(i, f) {
+    const back = i === at && Object.values(done).some(when => when > f * lasts() + 0.01);
+    if (i !== at || back) go(i, true);
+    t = f * lasts() - 1e-3;
+    if (spun) spun = Math.min(spun, Math.max(0, t - travel + 0.7));
+  }
+  const once = (what, when, run) => { if (when && !(what in done)) { done[what] = t; run(); } };
   // (in a straight line on the screen: going closer, the place it's going to stays put and grows)
   function move(e) {
     const zoom = Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * e), r = from.zoom / to.zoom;
@@ -173,14 +210,15 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
   function frame(dt) {
     if (ended) return;
     const page = pages[at], still = paused || held, last = at === pages.length - 1;
-    if (!still) t += dt;
+    visit = Math.max(0, visit - dt);
+    if (!still && !visit) t += dt;
     stopped = still ? stopped + dt : 0; // (a tap that turns the page isn't a stop)
     if (loud) band?.follow({ key: turns, id: page.id, still: stopped > 0.15, ahead });
     const k = travel ? unit(t / travel) : 1, there = t - travel, passing = Math.abs(to.at - from.at) > 2 * 86400;
-    if (!still || k >= 1) {
+    if (!still || drag || k >= 1) {
       // (the clock gets there a little before the camera)
       const T = warp.at((curve === ease ? steady : curve)(unit(k / 0.92)));
-      if (T !== stage.at) stage.clock(T, to.at > from.at ? gain : 0);
+      if (T !== stage.at) stage.clock(T, to.at > from.at && !drag ? gain : 0);
       move(curve(k));
     }
     // (what kind of year it was, acted out: see main.js's lastView)
@@ -207,12 +245,14 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     const up = page.id === 'people' && k > 0.45 ? 1 : 0;
     if (gather) {
       green = calm ? up : up ? Math.min(1, green + dt / 0.5) : Math.max(0, green - dt / 0.4);
-      lawn.style.transform = `translateY(${Math.round((1 - ease(green)) * gather.h)}px)`;
+      lawn.style.transform = `translateY(${Math.round((1 - ease(green)) * gather.tall)}px)`;
       lawn.style.filter = stage.dark ? `brightness(${1 - 0.6 * stage.dark})` : ''; // (day may only be breaking)
       lawn.style.visibility = green ? 'visible' : 'hidden';
-      if (up && !still || up && calm) {
+      if (up) once('meet', there >= MEET && met < 0, () => { const i = gather.kits.findIndex(k => k.hat === 'crown'); if (i >= 0) meet(i, true); });
+      if (!up && met >= 0) meet(-1);
+      if (up && (!still || drag || calm || visit)) {
         const n = year.folk.length;
-        lg.clearRect(0, 0, gather.w, gather.h);
+        lg.clearRect(0, 0, gather.w, gather.tall);
         lg.drawImage(calm ? gather.upTo(n) : gather.upTo(Math.ceil(n * unit(there / ARRIVE)), dt, there - CHEER), 0, 0);
       }
     }
@@ -223,39 +263,52 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     });
     if (page.id === 'verdict') once('next', done.card && there >= (calm ? 0 : ASK + 1.6), () => $('.ys-next')?.classList.add('on'));
     panel.style.visibility = page.id === 'verdict' && done.card && !wide ? 'hidden' : 'visible';
-    const whole = travel + (HOLD[page.id] ?? USUAL);
-    bars.forEach((b, i) => { b.style.transform = `scaleX(${i < at ? 1 : i > at ? 0 : unit(t / whole)})`; });
-    if (t >= whole && !last && !calm) go(at + 1);
+    const whole = lasts(), far = unit(t / whole), one = (long - 6 * (bars.length - 1)) / bars.length;
+    knob.style.transform = `translateX(${Math.round(at * (one + 6) + far * one)}px)`;
+    bars.forEach((b, i) => { b.style.transform = `scaleX(${i < at ? 1 : i > at ? 0 : far})`; });
+    if (t >= whole && !last && !calm && !drag) go(at + 1);
   }
-  // ---- the music. Nothing of it is fetched or worked out until the sound's turned on, and that takes a
-  // click: a page may make no sound before one.
-  let band = null, loud = false;
+  // ---- the music. It plays unless someone's turned it off, now or the last time. A browser may allow no
+  // sound before the page has been touched (it hasn't, when a link opened the review): then it comes in with
+  // the first click or key, and nothing of it is fetched or worked out till it can be heard.
+  let band = null, loud = false, heard = false; // heard: the player has run, so it's allowed to
   const sound = $('[data-a=sound]');
-  function setLoud(v) {
-    loud = v;
-    sound.textContent = v ? tr('♪ mute', '♪ 静音') : tr('♪ music', '♪ 放音乐');
-    sound.setAttribute('aria-label', tr('Music', '音乐')); sound.setAttribute('aria-pressed', v); sound.classList.toggle('on', v);
-    if (!v) return band?.hush(true);
-    if (band) return; // (it goes on with the next frame)
-    // (the player is made within the click, or Safari keeps it silent)
-    const ctx = new AudioContext();
-    ctx.resume();
-    band = { follow() {}, hush() {}, close: () => ctx.close() };
-    import('./band.js').then(({ openMusic }) => { if (ended) return; band = openMusic(ctx, year); if (!loud) band.hush(true); }, () => { band.close(); band = null; if (!ended) setLoud(false); });
+  function label() {
+    const on = loud && heard;
+    sound.textContent = on ? tr('♪ mute', '♪ 静音') : tr('♪ music', '♪ 放音乐');
+    sound.setAttribute('aria-label', tr('Music', '音乐')); sound.setAttribute('aria-pressed', on); sound.classList.toggle('on', on);
+    long = strip.clientWidth; // (it has what room the button leaves)
   }
-  if (window.AudioContext) { sound.hidden = false; sound.onclick = () => setLoud(!loud); setLoud(false); }
+  function setLoud(v) {
+    loud = v; label();
+    if (!v) return band?.hush(true);
+    ctx ??= new AudioContext();
+    if (heard) return load(); // (it goes on with the next frame)
+    ctx.onstatechange = () => { if (heard || ended || ctx.state !== 'running') return; heard = true; label(); if (loud) load(); };
+    ctx.resume(); ctx.onstatechange();
+  }
+  function load() {
+    band ??= { follow() {}, hush() {}, close: () => ctx.close(), wanted: true };
+    if (!band.wanted) return;
+    band.wanted = false;
+    import('./band.js').then(({ openMusic }) => { if (ended) return; band = openMusic(ctx, year); if (!loud) band.hush(true); }, () => { band = null; if (!ended) setLoud(false); });
+  }
+  const touched = () => { if (loud && !heard) ctx.resume(); };
+  // (turned on or off by hand: so it is the next time too)
+  const turnSound = () => { setLoud(!(loud && heard)); try { localStorage.setItem('gitropolis.sound', loud ? 'on' : 'off'); } catch { /* private window: not remembered */ } };
+  if (window.AudioContext) { sound.hidden = false; sound.onclick = turnSound; addEventListener('click', touched, true); setLoud(!!ctx); }
   // how things will stand s seconds from now, for a note that lasts a step: see tune.js
   const passed = T => { let l = 0, h = year.times.length; while (l < h) { const m = (l + h) >> 1; if (year.times[m] <= T) l = m + 1; else h = m; } return l; };
   function ahead(s, step) {
     const there = t + s - travel, days = (to.at - from.at) / 86400, runs = there < 0 && days > 2 && pages[at].id !== 'opening';
     const clock = s => warp.at((curve === ease ? steady : curve)(unit((t + s) / travel / 0.92)));
-    return { there, runs, done: runs ? unit((t + s) / travel) : 1, commits: runs ? passed(clock(s + step)) - passed(clock(s)) : 0, card: there - (calm ? 0 : ASK) };
+    return { there, runs, done: runs ? unit((t + s) / travel) : 1, commits: runs ? passed(clock(s + step)) - passed(clock(s)) : 0, card: there - (calm ? 0 : ASK), nth: at, of: pages.length - 1 };
   }
   const setPaused = v => { paused = v; $('[data-a=pause]').textContent = v ? '▶' : '❚❚'; $('[data-a=pause]').setAttribute('aria-label', v ? tr('Play', '播放') : tr('Pause', '暂停')); };
 
   function close() {
-    ended = true; box.remove(); stage.end(); band?.close();
-    removeEventListener('keydown', onKey, true); removeEventListener('resize', onResize);
+    ended = true; box.remove(); stage.end(); band ? band.close() : ctx?.close();
+    removeEventListener('keydown', onKey, true); removeEventListener('click', touched, true); removeEventListener('resize', onResize);
     was?.focus?.(); closed?.();
   }
   // (while it's up its keys are its own, and the city behind it doesn't hear them)
@@ -263,10 +316,11 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     e.stopPropagation();
     if (e.key === 'Escape') return close();
+    touched();
     if (e.target.matches?.('input') && e.key !== 'Tab') return; // (someone's typing)
     if (e.key === 'ArrowRight') go(at + 1);
     else if (e.key === 'ArrowLeft') go(at - 1);
-    else if (e.key === 'm' && !sound.hidden) setLoud(!loud);
+    else if (e.key === 'm' && !sound.hidden) turnSound();
     else if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); setPaused(!paused); }
     else if (e.key === 'Tab') { // the focus stays inside
       const all = [...box.querySelectorAll('button, input')].filter(b => b.offsetWidth && !b.disabled && getComputedStyle(b).visibility !== 'hidden'), i = all.indexOf(document.activeElement);
@@ -283,8 +337,26 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
   for (const [b, d] of [[$('.ys-go.back'), -1], [$('.ys-go:not(.back)'), 1]]) {
     b.onpointerdown = () => { held = true; down = performance.now(); };
     b.onpointerup = b.onpointercancel = b.onpointerleave = () => { held = false; };
-    b.onclick = e => { if (e.detail === 0 || performance.now() - down < 400) go(at + d); };
+    b.onclick = e => {
+      if (e.detail && performance.now() - down >= 400) return;
+      // (on the lawn it's someone being poked, and the telling waits a moment for them)
+      const i = e.detail ? under(e) : -1;
+      if (i < 0) return go(at + d);
+      done.meet ??= t; meet(i, true); visit = STAY;
+    };
+    b.onpointermove = e => { if (e.pointerType !== 'mouse') return; const i = under(e); b.style.cursor = i < 0 ? '' : 'pointer'; if (i >= 0) meet(i); else if (!visit && met >= 0) meet(-1); };
   }
+  // the bar: pressed, it goes there; dragged, it follows. (Once a frame at most: a page turned to is worked
+  // out anew)
+  let aimed = null;
+  const reach = e => {
+    const r = strip.getBoundingClientRect(), n = pages.length, x = Math.min(0.9999, Math.max(0, (e.clientX - r.left) / r.width)) * n, i = Math.floor(x);
+    if (aimed === null) requestAnimationFrame(() => { const [i, f] = aimed; aimed = null; if (!ended) seek(i, calm ? 1 : f); });
+    aimed = [i, x - i];
+  };
+  strip.onpointerdown = e => { if (e.button) return; strip.setPointerCapture(e.pointerId); drag = held = true; strip.classList.add('held'); reach(e); };
+  strip.onpointermove = e => { if (drag) reach(e); };
+  strip.onpointerup = strip.onpointercancel = strip.onlostpointercapture = () => { drag = held = false; strip.classList.remove('held'); };
   $('[data-a=close]').onclick = close;
   // whose city next: straight to its year
   if (next) $('.ys-next').onsubmit = e => {
