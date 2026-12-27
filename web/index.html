@@ -5,12 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gitropolis</title>
 <script>
-  // The page is in Chinese for someone whose browser is, or with ?lang=zh (web/words.js); a card made for
-  // a link's preview, and what the CLI records, is in English unless it's asked for
-  {
+  // The page is in the language its address asks for (?lang=zh), else the one last picked with the 中 / EN
+  // button, else Chinese for someone whose browser is (web/words.js); a card made for a link's preview, and
+  // what the CLI records, is in English unless it's asked for
+  const inChinese = () => {
     const q = new URLSearchParams(location.search), asked = q.get('lang');
-    if (asked ? /^zh/i.test(asked) : !q.has('card') && !q.has('record') && /^zh(?!-(TW|HK|MO|Hant))/i.test(navigator.language)) document.documentElement.lang = 'zh-CN';
-  }
+    if (asked) return /^zh/i.test(asked);
+    if (q.has('card') || q.has('record')) return false;
+    let kept; try { kept = localStorage.getItem('gitropolis.lang'); } catch { /* storage blocked: as the browser is */ }
+    return kept ? kept === 'zh' : /^zh(?!-(TW|HK|MO|Hant))/i.test(navigator.language);
+  };
+  if (inChinese()) document.documentElement.lang = 'zh-CN';
 </script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
@@ -96,6 +101,9 @@
   #links a, #links button { all: unset; cursor: pointer; color: var(--dim); }
   #links [hidden] { display: none; }
   #links a:hover, #links button:hover { color: #fff; text-decoration: underline; }
+  .lang { white-space: nowrap; }
+  .lang span { opacity: .55; }
+  :lang(en) .lang span:last-child, :lang(zh) .lang span:first-child { opacity: 1; text-decoration: underline; text-underline-offset: 3px; } /* the one it's in */
   #hud h1 a { color: inherit; text-decoration: none; pointer-events: auto; }
   #hud h1 a:hover { text-decoration: underline; text-decoration-thickness: 3px; }
   body.links-up #links { bottom: auto; top: 92px; right: 24px; } /* no room for them beside the timeline: under the date instead (main.js's placeLinks) */
@@ -370,6 +378,7 @@
   #landing #go-year { background: #f2efe9; }
   #landing button:hover, #landing #go-year:hover { background: #ffd873; }
   #landing button { white-space: nowrap; font: var(--t) 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; padding: 0 18px; border: 3px solid #14121c; background: #f2c14e; cursor: pointer; }
+  #landing .lang { position: absolute; top: 16px; right: 16px; padding: 8px 12px; background: #f2efe9; }
   #landing .eg { margin-top: 18px; font: 13px 'JetBrains Mono', var(--han) monospace; }
   #landing .eg a { color: #14121c; margin-right: 12px; }
   #landing .eg + .eg { margin-top: 8px; }
@@ -467,7 +476,7 @@
 </head>
 <body>
 <div id="loading" data-zh="正在建城…">BUILDING CITY…</div>
-<div id="landing"><div class="box">
+<div id="landing"><button class="lang" title="Switch to Chinese · 切换到中文" data-zh-title="切换到英文 · Switch to English" aria-label="Switch to Chinese · 切换到中文" data-zh-aria-label="切换到英文 · Switch to English"><span>中</span> / <span>EN</span></button><div class="box">
   <h1>gitropolis</h1>
   <p data-zh="把你的 git 仓库变成一座像素城市。把任意仓库网址里的 &lt;b&gt;github.com&lt;/b&gt; 换成本站的域名，或者直接在这里输入。">Your git repo as a pixel-art city. Swap <b>github.com</b> for this site in any repository's address, or type one here.</p>
   <form id="go"><input id="repo" placeholder="owner/repo or a GitHub link" data-zh-placeholder="owner/repo 或 GitHub 链接" autocomplete="off" spellcheck="false" aria-label="GitHub repository" data-zh-aria-label="GitHub 仓库"><button data-zh="建城">Build</button><button id="go-year" title="Its year in review, played in the city" data-zh-title="在城市里播放它的年度回顾">Year in review</button></form>
@@ -501,12 +510,23 @@
   <button id="share" title="Share this city: a card to post, or the link" data-zh-title="分享这座城市：一张图，或者链接" data-zh="分享">share</button>
   <a id="another" href="/" hidden data-zh="换个仓库">another repo</a>
   <a id="gh-self" href="https://github.com/Fengzdadi/gitropolis" target="_blank" rel="noopener">★ gitropolis</a>
+  <button class="lang" title="Switch to Chinese · 切换到中文" data-zh-title="切换到英文 · Switch to English" aria-label="Switch to Chinese · 切换到中文" data-zh-aria-label="切换到英文 · Switch to English"><span>中</span> / <span>EN</span></button>
 </div>
 <script>
   // in Chinese: what stands above has it beside its English
   if (document.documentElement.lang !== 'en') for (const e of document.querySelectorAll('body *')) {
     for (const { name, value } of [...e.attributes]) if (name === 'data-zh') e.innerHTML = value; else if (name.startsWith('data-zh-')) e.setAttribute(name.slice(8), value);
   }
+  // 中 / EN: the page again in the other one, which is remembered. An address that asks for a language goes
+  // on asking, now for this one; so does every address where nothing can be remembered
+  for (const b of document.querySelectorAll('.lang')) b.onclick = () => {
+    const to = inChinese() ? 'en' : 'zh', at = new URL(location.href);
+    let kept = true; try { localStorage.setItem('gitropolis.lang', to); } catch { kept = false; }
+    if (!kept || at.searchParams.has('lang')) { at.searchParams.set('lang', to); history.replaceState(null, '', at); }
+    location.reload();
+  };
+  // (gone back to, a page the browser kept as it was may be in the other one)
+  addEventListener('pageshow', e => { if (e.persisted && inChinese() !== (document.documentElement.lang !== 'en')) location.reload(); });
 </script>
 <script>
   // a page that can't even load its code (a syntax error, a missing file) still tells the CLI at once
