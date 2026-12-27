@@ -526,6 +526,7 @@ export function buildStudio(ctx) {
     update: () => { traffic?.update(shared.uTime.value - shared.uIdle.value, shared.uTimeline.value, roadY); cityMesh?.userData.syncState(); },
     traffic,
     works: list => cityMesh?.userData.setWork(list),
+    sites: list => cityMesh?.userData.setSites(list ?? []),
     moves: list => cityMesh?.userData.setMoves(list),
     raise: rise => { if (cityMesh) cityMesh.userData.rise = rise; }, // (see architecture.js's syncState)
     get meshBytes() { return cityMesh?.userData.bytes || 0; },

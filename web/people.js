@@ -30,12 +30,14 @@ function lookOf(p) {
 // pulledFrom), enough to put a face on a figure. A bot isn't one of them, and nobody is there twice:
 // names with one login are one person, and so is a name without one that is somebody's login ("ann-h",
 // from the days before she set her name). They came when the first of the names did, and go by the one
-// with the most commits. ids: their places in the scan's list, one for each of the names.
+// with the most commits. ids: their places in the scan's list, one for each of the names; c: a commit of
+// theirs, by which GitHub can tell whose it is. first: they made the repo's first commit (not known when
+// only part of its history was read); began: the file they began at, as the scan has it.
 export function crowdOf(data) {
   const span = Math.max(1, data.end - data.start), authors = data.authors || [], faces = data.faces || [];
-  const all = (data.people || []).map(([t, n, f, who, login], i) => {
+  const all = (data.people || []).map(([t, n, f, who, login, c], i) => {
     const own = typeof who === 'number';
-    return { name: own ? authors[who] : who, login: (own && faces[who]?.u) || login, t, at: Math.min(1, Math.max(0, (t - data.start) / span)), n, f, ids: [i] };
+    return { name: own ? authors[who] : who, login: (own && faces[who]?.u) || login, c: own ? faces[who]?.c : c, t, at: Math.min(1, Math.max(0, (t - data.start) / span)), n, f, ids: [i], first: !i && !data.truncated, began: data.files?.[f] ?? null };
   }).filter(p => p.name && !/\[bot\]$/i.test(p.name));
   const logins = new Set(all.flatMap(p => p.login ? [p.login.toLowerCase()] : [])), one = new Map();
   return all.filter(p => {
@@ -45,7 +47,7 @@ export function crowdOf(data) {
     if (!q) { one.set(key, Object.assign(p, { most: p.n })); return true; }
     if (p.n > q.most) { q.name = p.name; q.most = p.n; }
     q.n += p.n; q.login ??= p.login; q.ids.push(...p.ids);
-    if (q.f < 0) q.f = p.f;
+    if (q.f < 0) { q.f = p.f; q.began = p.began; }
     return false;
   });
 }
@@ -203,6 +205,61 @@ function faceOf(p, n) {
   return c;
 }
 
+// What they've brought, each for what they did here. On their heads: a crown for whoever made the most
+// commits, hard hats for the busiest tenth after them. In their hands: a flag for the first to come, one
+// brick for one commit, and for the rest the tool that goes with the file they began at: a net for the
+// tests (they're after bugs), a book for the docs, a brush for how it looks, a wrench for what builds and
+// runs it, a flask for data and models, a hammer for the code. Someone nothing here is put down to has
+// their hands free. Gives a kit for each of them, in the crowd's order: { hat, hand }.
+export function kitsOf(crowd) {
+  const by = [...crowd].sort((x, y) => y.n - x.n), hats = new Map();
+  by.slice(0, Math.ceil(crowd.length / 10) + 1).forEach((p, i) => { if (i ? p.n >= 10 : by.length > 1 && p.n > by[1].n) hats.set(p, i ? 'hard' : 'crown'); });
+  return crowd.map(p => ({ hat: hats.get(p) ?? null, hand: p.first && crowd.length > 2 ? 'flag' : p.n === 1 ? 'brick' : p.began ? toolFor(p.began) : null }));
+}
+const WORKS = new Set(['cfg', 'lock', 'sh', 'hcl', 'yaml', 'jsonnet', 'nix', 'tmpl']), RUNS = new Set(['build', 'deploy', 'manifest', 'config']);
+function toolFor({ lang, a, g }) {
+  const r = a?.r;
+  if (r === 'test') return 'net';
+  if (r === 'style' || lang === 'css' || lang === 'html') return 'brush';
+  if (lang === 'doc' || lang === 'md' || r === 'readme' || r === 'docs') return 'book';
+  if (g === 'ml' || lang === 'nb' || lang === 'data' || lang === 'model') return 'flask';
+  return WORKS.has(lang) || RUNS.has(r) ? 'wrench' : 'hammer';
+}
+// (drawn a square to a letter, each square a whole number of art pixels)
+const TINTS = { '#': INK, y: FLASH, o: '#e8833a', r: '#c0413b', w: PAPER, g: '#cdc8d2', G: '#9c97a8', b: '#b8684e', L: '#86bfd9', B: '#4d8db5' };
+const THINGS = {
+  crown: ['.#...#...#.', '#y#.#y#.#y#', '#yy#yyy#yy#', '#ywyyyyyyy#', '#yryyLyyry#', '###########'],
+  hard: ['....#####....', '..##yyyyy##..', '.#ywwyyyyyy#.', '.#ywyyyyyyy#.', '#ooooooooooo#', '#############'],
+  hammer: ['.########', '#gggggGG#', '#gGGGGGG#', '.##bb###.', '..#bb#...', '..#bb#...', '..#bb#...', '..####...'],
+  wrench: ['.##.##.', '#g#.#g#', '#gg#gG#', '.#ggG#.', '..#g#..', '..#g#..', '..#g#..', '..###..'],
+  book: ['########', '#rrrrrw#', '#ryyyrw#', '#rrrrrw#', '#rrrrrw#', '#wwwwww#', '########'],
+  brush: ['..###..', '.#LLL#.', '.#LLB#.', '.#gGG#.', '..#b#..', '..#b#..', '..#b#..', '..###..'],
+  net: ['.#####.', '#wGwGw#', '#GwGwG#', '#wGwGw#', '.#####.', '..#b#..', '..#b#..', '..###..'],
+  flask: ['.#####.', '..#w#..', '..#w#..', '.#www#.', '#LLLLL#', '#LwLBL#', '#LLLLL#', '.#####.'],
+  brick: ['#########', '#rorrrrr#', '#rrrrror#', '#rrrrrrr#', '#########'],
+  flag: ['##.......', '#b#####..', '#brrrrr#.', '#brwwrrr#', '#brrrrr#.', '#b#####..', '#b#......', '#b#......', '#b#......', '###......'],
+};
+// (x, y: its top left corner; k: how big a square is)
+function drawThing(g, name, x, y, k) {
+  THINGS[name].forEach((row, j) => {
+    for (let i = 0; i < row.length;) {
+      let e = i + 1;
+      while (row[e] === row[i]) e++;
+      if (row[i] !== '.') { g.fillStyle = TINTS[row[i]]; g.fillRect(x + i * k, y + j * k, (e - i) * k, k); }
+      i = e;
+    }
+  });
+}
+// what's in their hand, once a figure's big enough to hold it: standing up from the hand on the right, by
+// their side or (pose 2) up in the air. Drawn after everyone in the row, or the next of them would hide it.
+function drawHeld(g, name, f, x, foot, pose) {
+  if (!name || f.s < 12) return;
+  const W = f.s + 2, bx = x + ((W - f.bw - 2) >> 1), by = foot - f.h + f.hd + 1, aw = Math.max(2, Math.round(f.s / 9)), al = Math.max(2, Math.round(f.bh * 0.6));
+  const rows = THINGS[name], k = Math.max(1, Math.floor((f.cell - f.bw) / 8)), grip = name === 'flag' ? 1.5 : rows[0].length / 2;
+  const hx = pose === 2 ? x + W - aw / 2 - 1 : bx + f.bw + 2 + aw / 2, hy = pose === 2 ? by - al + aw : by + 1 + al;
+  drawThing(g, name, Math.round(hx - grip * k), Math.round(hy - rows.length * k + k), k);
+}
+
 // A figure with a head s art pixels across: most of it is head, on a small body, as a doll's or a
 // cartoon's is. From 8 up it's inked round, like a building: a round-cornered head with a face on it,
 // a body narrower than the head, two feet and (from 12) arms. Smaller, a head on a block; at one or
@@ -224,8 +281,9 @@ function figure(s) {
 const roundOf = s => s >= 30 ? [4, 2, 1, 1] : s >= 18 ? [3, 2, 1] : s >= 11 ? [2, 1] : [1];
 // (x: its left edge; foot: the row it stands on; lit: on their way in or just arrived, and edged in a
 // bright colour, or all of that colour when it's too small to have an edge; pose: 0 standing, 1 saying
-// hello (an arm up, pleased), 2 cheering (both arms up))
-function drawFigure(g, p, f, x, foot, lit, pose = 0) {
+// hello (an arm up, pleased: the one with nothing in it), 2 cheering (both arms up); kit: what they've
+// brought (kitsOf), what's in their hand drawn after; toss: how far up in the air their hat is)
+function drawFigure(g, p, f, x, foot, lit, pose = 0, kit = null, toss = 0) {
   const top = foot - f.h, { shirt, skin } = lookOf(p);
   if (f.inked) {
     const W = f.s + 2, H = f.hd + 2, R = roundOf(f.s), edge = lit ? FLASH : INK;
@@ -251,7 +309,7 @@ function drawFigure(g, p, f, x, foot, lit, pose = 0) {
     if (f.s >= 12) {
       const aw = Math.max(2, Math.round(f.s / 9)), al = Math.max(2, Math.round(f.bh * 0.6));
       for (const right of [false, true]) {
-        if (pose === 2 || (pose === 1 && right)) {
+        if (pose === 2 || (pose === 1 && right === !kit?.hand)) {
           const ax = right ? x + W - aw - 1 : x + 1, ay = by - al;
           g.fillStyle = edge; g.fillRect(ax - 1, ay - 1, aw + 2, al + 2);
           g.fillStyle = shirt; g.fillRect(ax, ay + aw, aw, al - aw + 1);
@@ -263,6 +321,10 @@ function drawFigure(g, p, f, x, foot, lit, pose = 0) {
           g.fillStyle = skin; g.fillRect(ax, ay + al - Math.max(1, aw >> 1), aw, Math.max(1, aw >> 1));
         }
       }
+    }
+    if (kit?.hat && f.s >= 11) {
+      const rows = THINGS[kit.hat], k = Math.max(1, Math.round(W * (kit.hat === 'crown' ? 0.66 : 0.92) / rows[0].length));
+      drawThing(g, kit.hat, x + Math.round((W - rows[0].length * k) / 2), top + Math.round(H * (kit.hat === 'crown' ? 0.14 : 0.25)) - rows.length * k - toss, k);
     }
   } else if (f.hd) {
     const inset = f.s >= 6 ? 1 : 0;
@@ -325,7 +387,23 @@ function standing(n, span, maxH, maxS) {
   }
   return best;
 }
+// What someone does while they stand about: most of the time nothing, and every few seconds a hop, two of
+// them, a wave, their tool held up, or a look to one side. Each has a time and a turn of their own, so a few
+// are always at something and never all at once. t: seconds they've been at it.
+function idle(p, f, t) {
+  const h = p.beat ??= [...p.name].reduce((h, ch) => Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0, 2166136261) % 9973;
+  const every = 2.4 + h % 7 * 0.35, at = t + h % 11 * every / 11, k = at % every, what = (h + Math.floor(at / every) * 5) % 6;
+  const hop = (k, last, high) => k < last ? Math.round(Math.sin(k / last * Math.PI) * Math.max(1, f.h * high)) : 0;
+  if (what === 0) return { up: hop(k, 0.36, 0.16), dx: 0, pose: k < 0.36 ? 2 : 0 };
+  if (what === 1) return { up: k < 0.6 ? hop(k % 0.3, 0.3, 0.1) : 0, dx: 0, pose: k < 0.6 ? 1 : 0 };
+  if (what === 2 || what === 3) return { up: 0, dx: 0, pose: k < 1.05 && Math.floor(k / 0.21) % 2 === 0 ? 1 : 0 };
+  if (what === 4) return { up: 0, dx: 0, pose: k < 0.9 ? 2 : 0 };
+  return { up: 0, dx: k < 0.9 ? (h & 1 ? 1 : -1) * Math.max(1, Math.round(f.s * 0.06)) : 0, pose: 0 };
+}
+const CONFETTI = [FLASH, '#c0413b', '#86bfd9', PAPER, '#93bf62', '#e8833a'];
+const POKE = 0.62, NEAR = 7; // (someone poked goes up and round once in this many seconds, and this many places round them hop too)
 // hail: those of them who wave as they stand (a Set), if any do.
+// h: how high the lawn comes; tall: the whole canvas, with the air over it that a jump or a hat needs.
 export function gatheringOf(crowd, w, maxH, maxS, hail = null) {
   const dot = Math.max(1, Math.round(maxS / 15)); // (a digit's pixel: the years are about a third the height of the biggest figure)
   const left = MX + (YEAR_W + 2) * dot, span = w - left - MX; // (the years have the left edge to themselves)
@@ -348,8 +426,9 @@ export function gatheringOf(crowd, w, maxH, maxS, hail = null) {
     const year = String(new Date(p.t * 1000).getFullYear());
     if (!last || (year !== last.year && last.y - y >= (YEAR_H + 2) * dot)) years.push({ year, y, first });
   });
+  const kits = kitsOf(crowd), air = Math.max(0, ...plan.rows.map(({ f, lift }) => Math.ceil(lift + f.h * 1.95) - h)), tall = h + air;
   const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
+  canvas.width = w; canvas.height = tall;
   const g = canvas.getContext('2d');
   // the lawn: grass with a grain to it (and, drawn at whatever height it has reached, a stone kerb)
   const lawn = document.createElement('canvas');
@@ -364,24 +443,35 @@ export function gatheringOf(crowd, w, maxH, maxS, hail = null) {
   }
   let seen = 0, clock = 0, rise = 0;
   const came = new Float64Array(crowd.length); // when each set off, by the film's clock
+  let party = null, pokes = [], shownNow = 0; // when the cheer began, by the same clock
   return {
-    canvas, w, h,
+    canvas, w, h, tall, kits, marked: -1, // (marked: whose name is up, edged in a bright colour)
+    // who stands at a spot of the canvas (-1: nobody), the nearer of two; and where the top of their head
+    // is, and how far up they jump
+    who(x, y) { return slots.findIndex((s, i) => i < shownNow && x >= s.x && x < s.x + s.f.w && y - air >= s.foot - s.f.h && y - air < s.foot); },
+    head(i) { const { f, x, foot } = slots[i]; return { x: x + f.w / 2, y: foot + air - f.h * (kits[i].hat ? 1.2 : 1), jump: f.h * 0.55 }; },
+    // someone's poked: they jump and turn right round, and those about them hop, the further off the later
+    poke(i) { if (slots[i]) pokes.push({ i, at: clock, x: slots[i].x, y: slots[i].foot }); },
     // with the first n of them on it, dt seconds of film after the last look (0: everyone is in place);
     // cheer: how long since the photo was taken, in seconds (before it, less than 0). Someone who has
     // just walked in says hello for a moment; when the photo is taken a cheer goes along the rows from
-    // the left, each of them jumping once, and they stay as they cheered.
+    // the left, each of them jumping once and their hats going up; after it they stand about (idle).
     upTo(n, dt = 0, cheer = -1) {
       clock += dt;
-      if (n < seen) seen = 0;
+      if (n < seen) { seen = 0; pokes = []; }
+      if (cheer < 0) party = null; else party ??= clock - cheer;
+      pokes = pokes.filter(k => clock - k.at < 1.6);
+      const since = party === null ? -1 : dt ? clock - party : cheer; // (it goes on by their own clock: the telling may wait while someone's poked)
       for (; seen < n; seen++) came[seen] = dt > 0 ? clock : -Infinity;
-      const shown = Math.min(n, slots.length), now = plan.rows[slots[Math.max(0, shown - 1)]?.r];
+      const shown = shownNow = Math.min(n, slots.length), now = plan.rows[slots[Math.max(0, shown - 1)]?.r];
       // the lawn comes up to the back row, and makes room for the next when this one is three quarters
       // full (never jumping, once it's there)
       const back = dt && now ? plan.rows[slots[Math.max(0, Math.min(slots.length - 1, shown - 1 + (now.n >> 2)))].r] : now;
       const want = Math.min(h, back ? KERB + HEAD + back.lift + back.f.h : KERB + HEAD);
       rise = !dt || !rise || want < rise ? want : Math.min(want, rise + Math.max(0.5, (want - rise) * Math.min(1, dt * 5)));
       const top = h - Math.round(rise);
-      g.clearRect(0, 0, w, h);
+      g.clearRect(0, 0, w, tall);
+      g.save(); g.translate(0, air);
       g.drawImage(lawn, 0, top, w, h - top, 0, top, w, h - top);
       g.fillStyle = INK; g.fillRect(0, top, w, 1);
       g.fillStyle = '#e0d7b8'; g.fillRect(0, top + 1, w, KERB - 2);
@@ -398,20 +488,52 @@ export function gatheringOf(crowd, w, maxH, maxS, hail = null) {
       }
       // (from the back row forwards, so each row stands in front of the one behind; and nobody over the
       // years: those from the left come out from behind them)
-      g.save(); g.beginPath(); g.rect(left, 0, w - left, h); g.clip();
+      g.save(); g.beginPath(); g.rect(left, -air, w - left, tall); g.clip();
+      let held = []; // what those of the row being drawn have in their hands
+      const hands = () => { for (const a of held) drawHeld(g, ...a); held = []; };
       for (let i = shown - 1; i >= 0; i--) {
-        const { f, x, foot, from, walk } = slots[i], age = clock - came[i];
-        if (age >= walk) {
-          const hop = cheer >= 0 ? (cheer - x / w * 0.5) / 0.3 : -1;
-          drawFigure(g, crowd[i], f, x, foot - (hop > 0 && hop < 1 ? Math.round(Math.sin(hop * Math.PI) * Math.max(1, f.h * 0.2)) : 0),
-            age < walk + 0.15, cheer >= 0 ? 2 : age < walk + 0.7 || hail?.has(crowd[i]) ? 1 : 0);
-          continue;
+        const { f, r, x, foot, from, walk } = slots[i], p = crowd[i], kit = kits[i], age = clock - came[i];
+        let X = x, up = 0, pose = 0, toss = 0, turn = 1, lit = i === this.marked;
+        if (age < walk) { // on their way in: slowing as they reach their place, a bounce in their step
+          X = Math.round(from + (x - from) * (1 - (1 - age / walk) ** 2)); lit = true;
+          up = Math.floor(age * 10) & 1 ? Math.max(1, Math.round(f.h * 0.06)) : 0;
+        } else {
+          const c = since - x / w * 0.5; // since the cheer got to them
+          lit ||= age < walk + 0.15;
+          if (since < 0 || c < 0) pose = age < walk + 0.7 || hail?.has(p) ? 1 : 0;
+          else if (c < 1.1) {
+            pose = 2;
+            up = c < 0.3 ? Math.round(Math.sin(c / 0.3 * Math.PI) * Math.max(1, f.h * 0.2)) : 0;
+            toss = c < 0.75 ? Math.round(Math.sin(c / 0.75 * Math.PI) * f.h * 0.5) : 0;
+          } else { const at = idle(p, f, c - 1.1); X += at.dx; up = at.up; pose = at.pose; }
+          for (const k of pokes) {
+            const t = clock - k.at, far = Math.hypot(x - k.x, foot - k.y) / f.cell;
+            if (k.i === i) { if (t < POKE) { up = Math.round(Math.sin(t / POKE * Math.PI) * f.h * 0.55); pose = 2; turn = Math.cos(t / POKE * Math.PI * 2); } else if (t < 1.3) pose = 2; continue; }
+            const u = (t - far * 0.05) / 0.3;
+            if (far < NEAR && u > 0 && u < 1) up = Math.max(up, Math.round(Math.sin(u * Math.PI) * Math.max(1, f.h * 0.24 * (1 - far / NEAR)))), pose ||= 1;
+          }
         }
-        // on their way in: slowing as they reach their place, a bounce in their step
-        const k = 1 - (1 - age / walk) ** 2;
-        drawFigure(g, crowd[i], f, Math.round(from + (x - from) * k), foot - (Math.floor(age * 10) & 1 ? Math.max(1, Math.round(f.h * 0.06)) : 0), true);
+        if (turn !== 1) { // (turning round: narrower, then the other way about)
+          const wide = Math.abs(turn) < 0.12 ? Math.sign(turn || 1) * 0.12 : turn, mid = X + f.w / 2;
+          g.save(); g.translate(mid, 0); g.scale(wide, 1); g.translate(-mid, 0);
+          drawFigure(g, p, f, X, foot - up, lit, pose, kit, toss); drawHeld(g, kit.hand, f, X, foot - up, pose);
+          g.restore();
+        } else {
+          drawFigure(g, p, f, X, foot - up, lit, pose, kit, toss);
+          held.push([kit.hand, f, X, foot - up, pose]);
+        }
+        if (slots[i - 1]?.r !== r) hands();
       }
-      g.restore();
+      // (a handful of confetti over someone poked, up and out and down again)
+      for (const k of pokes) {
+        const t = clock - k.at, { f, x, foot } = slots[k.i], bit = Math.max(1, Math.round(f.s / 14));
+        if (f.s >= 8 && t < 1) for (let j = 0; j < 14; j++) {
+          const a = (j + 0.5) / 14 * Math.PI, fast = f.h * (1.1 + j * 7 % 5 * 0.16);
+          g.fillStyle = CONFETTI[j % CONFETTI.length];
+          g.fillRect(Math.round(x + f.w / 2 - Math.cos(a) * fast * t), Math.round(foot - f.h - Math.sin(a) * fast * t + f.h * 1.7 * t * t), bit, bit);
+        }
+      }
+      g.restore(); g.restore();
       return canvas;
     },
   };

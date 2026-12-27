@@ -292,8 +292,11 @@ check('everyone who made a commit came, builder or not: when, how many commits, 
   commit(dir, { 'a.js': src('a2') }, 'edit', ann);
   const city = await scanRepo(dir);
   const people = city.people.map(([t, n, f, ...who]) => [t, n, city.files[f]?.p ?? null, ...who]);
-  // Ann is in authors (she built both); Bob and Cy built nothing, so they're named here
-  return [[JSON.stringify(people), JSON.stringify([[t0, 2, 'a.js', 0], [t1, 1, null, 'Cy'], [t2, 1, 'b.js', 'Bob', 'bob-h']])],
+  // Ann is in authors (she built both); Bob and Cy built nothing, so they're named here. Bob's email gives
+  // his login; Cy's doesn't, so there's a commit of theirs to ask GitHub by
+  const cys = git(dir, ['rev-parse', 'HEAD~2']).trim().slice(0, 12);
+  return [[JSON.stringify(people), JSON.stringify([[t0, 2, 'a.js', 0], [t1, 1, null, 'Cy', null, cys], [t2, 1, 'b.js', 'Bob', 'bob-h']])],
+    [crowdOf(city).map(p => [p.name, p.login ?? '', p.name === 'Ann' ? '' : p.c ?? ''].join(' ')).join(), `Ann  ,Cy  ${cys},Bob bob-h `],
     [city.authors.join(), 'Ann']];
 });
 

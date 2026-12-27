@@ -200,8 +200,11 @@ export function pagesOf(v, repo) {
   if (v.day?.commits >= 3) {
     // (next to the whole year when it was much of it, else to how often there was one)
     const share = v.day.commits / v.commits, rate = v.commits / v.days, wd = new Date(v.day.t * 1000).getUTCDay();
+    // (a year that got going late, or stopped early, has an average no part of it was like: then it's that month's)
+    const m = new Date(v.day.t * 1000).getUTCMonth(), monthly = v.months[m] / Math.max(1, Math.min(Date.UTC(v.year, m + 1, 1) / 1000, Math.max(v.from, v.began) + v.days * 86400) / 86400 - Date.UTC(v.year, m, 1) / 86400000);
     const next = share >= 1 ? null : share >= 0.1 ? [`That's ${pct(share)} of the year's.`, `占全年的 ${pct(share)}。`] : v.part || v.day.commits < rate * 2 ? null
-      : rate >= 0.75 ? [`The average was ${n(Math.round(rate))} a day.`, `平均一天 ${n(Math.round(rate))} 次。`] : [`The average was one every ${n(Math.round(1 / rate))} days.`, `平均 ${n(Math.round(1 / rate))} 天才有一次。`];
+      : monthly >= rate * 2 && monthly >= 0.75 && v.day.commits >= monthly * 1.5 ? [`That month's average was ${n(Math.round(monthly))} a day, the year's ${rate >= 1 ? n(Math.round(rate)) : 'less than one'}.`, `那个月平均一天 ${n(Math.round(monthly))} 次，全年是 ${rate >= 1 ? n(Math.round(rate)) : '不到 1'} 次。`]
+      : rate >= 0.75 ? [`The year's average was ${n(Math.round(rate))} a day.`, `全年平均一天 ${n(Math.round(rate))} 次。`] : [`The average was one every ${n(Math.round(1 / rate))} days.`, `平均 ${n(Math.round(1 / rate))} 天才有一次。`];
     pages.push({ id: 'day', kicker: 'the busiest day', big: dayOf(v.day.t),
       zh: { kicker: '最忙的一天', big: dayOf(v.day.t, 'zh'), lines: [`周${WEEK[wd]}，${n(v.day.commits)} 次提交。`, ...(next ? [next[1]] : [])] },
       lines: [`${n(v.day.commits)} commits, on a ${DAYS[wd]}.`, ...(next ? [next[0]] : [])] });

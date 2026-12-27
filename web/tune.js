@@ -5,7 +5,8 @@
 //   the melody       the repo's name, letter by letter (a vowel is held twice as long)
 //   the pace         how many commits the year had
 //   the beat         the year folded into two bars: where the work was, it's busy
-//   the mood         what kind of year it was, and whether it was worked on at night
+//   the mood         what kind of year it was, and whether it was worked on at night. A quiet year has no
+//                    drums, and in a boom year the band comes in one at a time
 //   the instruments  what kind of city it is
 const hashOf = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
 const unit = k => Math.min(1, Math.max(0, k));
@@ -51,7 +52,8 @@ const MIX = {
   fair: [1.86, 0.89, 0.35, 1.57, 1.19],
   chip: [1.32, 1.17, 0.5, 0.97, 1.19],
   room: [1.68, 0.89, 0.89, 1.46, 1.33],
-};const PART = { lead: 0, bell: 0, soft: 0, pad: 1, arp: 1, comp: 1, plink: 1, bass: 2 };
+};
+const PART = { lead: 0, bell: 0, soft: 0, pad: 1, arp: 1, comp: 1, plink: 1, bass: 2 };
 export const BAND_OF = { board: 'chip', science: 'chip', tokyo: 'chip', hongkong: 'chip', paris: 'cafe', venice: 'cafe', manhattan: 'club', capital: 'club', resort: 'beach', la: 'beach', barcelona: 'beach',
   industrial: 'works', port: 'works', desert: 'camp', themepark: 'fair', smalltown: 'room', farm: 'room', mountain: 'room', university: 'room' };
 
@@ -79,17 +81,18 @@ export function tuneOf({ repo, city, commits, kind, facts, times, from, to, end 
   for (const t of times) bins[Math.min(31, Math.floor((t - from) / (till - from) * 32))]++;
   const most = Math.max(1, ...bins), groove = bins.map(n => n ? 0.25 + 0.75 * Math.sqrt(n / most) : 0);
   const band = BAND_OF[city] ?? 'room', step = 60 / bpm / 4, swing = BANDS[band].swing ?? (bpm < 104 ? 0.14 : 0);
-  return { bpm, key, mode, M, road, motif, cell, groove, band, step, level: MIX[band][4], busy: unit(Math.log10(commits) / 3.3), time: n => (n + (n % 2 ? swing : 0)) * step };
+  return { bpm, key, mode, kind, M, road, motif, cell, groove, band, step, level: MIX[band][4], busy: unit(Math.log10(commits) / 3.3), time: n => (n + (n % 2 ? swing : 0)) * step };
 }
 
 // The tune as it's played: a function to be asked for each step in turn. now, how things stand on that step:
 //   key: another one each time a page is turned to · id: the page · there: seconds since it arrived (less than 0: on the way)
 //   runs: the clock's running forward to it · done: how far, 0..1 · commits: how many it passes on this step
 //   card: seconds since the last page's card came up (less than 0: it hasn't)
+//   nth, of: which page it is, counted from the opening's 0, and which is the last
 // Returns the notes that start there, { voice, part, midi, len (seconds), vel, pan }, and how far the sound is
 // open (Hz): it's muffled by snow and at night.
 export function playerOf(tune, { people, times }) {
-  const { M, key, step, motif, cell, groove, road, busy } = tune, K = BANDS[tune.band], mix = MIX[tune.band];
+  const { M, key, step, motif, cell, groove, road, busy } = tune, quiet = tune.kind === 'quiet', boom = tune.kind === 'boom', K = BANDS[tune.band], mix = MIX[tune.band], plucked = quiet && ['motor', 'tuba'].includes(K.play.bass); // (nothing drones through a quiet year)
   const midi = deg => key + M.steps[((deg % 7) + 7) % 7] + 12 * Math.floor(deg / 7), rootAt = n => road[Math.floor(n / 16) % 4];
   const low = deg => { const m = midi(deg) - 12; return m < 38 ? m + 12 : m > 49 ? m - 12 : m; }; // (where a small speaker still has it)
   const mid = deg => { let m = midi(deg) + 12; while (m > 71) m -= 12; while (m < 55) m += 12; return m; };
@@ -114,8 +117,15 @@ export function playerOf(tune, { people, times }) {
   };
   // what's to come: by step. What a page has set going stops when it's turned
   let coming = new Map(), page = null, seen = null;
+  const DRUMS = ['kick', 'snare', 'hat', 'ride', 'crash', 'steam'];
+  // In a boom year, who's in by now: the bass, then the hat, the kick and the snare as the months go by on
+  // the way to the first page, then somebody more with each page, till it's fuller than any other year. (By
+  // where it is, not by how long it's played: turned back it thins out, and the sound may come on anywhere)
+  const ALL = 5, howMany = ({ nth, of, there, done }) => !nth ? 1 : nth === 1 ? (there >= 0 ? 4 : 1 + Math.floor(done * 3)) : 4 + Math.ceil(3 * (nth - 1) / (of - 2));
+  let size = null;
   const put = (n, part, m, len, vel, pan = 0) => {
-    const note = { voice: K.play[part] ?? part, part, midi: m, len: len * step, vel: vel * mix[PART[part] ?? 3], pan };
+    if (quiet && DRUMS.includes(part)) return;
+    const other = plucked && part === 'bass', note = { voice: other ? 'upright' : K.play[part] ?? part, part, midi: m, len: len * step, vel: vel * (other ? 0.9 : mix[PART[part] ?? 3]), pan };
     coming.has(n) ? coming.get(n).push(note) : coming.set(n, [note]);
   };
   const even = Math.max(1, times.length * step / 10); // (about how many commits pass on a step, in a year with no rushes)
@@ -123,6 +133,7 @@ export function playerOf(tune, { people, times }) {
   return (n, now) => {
     const { id, there } = now, turned = now.key !== page, s = n % 16, root = rootAt(n);
     if (turned) { page = now.key; seen = new Set(); coming = new Map(); }
+    if (size === null || n % 8 === 0) size = boom ? howMany(now) : ALL;
     // (something a page does once, `when` seconds after it arrives, on the beat; not if that's long past, as
     // when the sound is only now turned on)
     const cue = (what, when, run) => { if (there >= when && n % 2 === 0 && !seen.has(what)) { seen.add(what); if (there < when + step * 2 + 0.4) run(); } };
@@ -132,21 +143,23 @@ export function playerOf(tune, { people, times }) {
       // the chord, a bar at a time; the last one makes way for the end
       if (s === 0) for (const d of [0, 2, 4]) put(n, 'pad', midi(root + d) + (root + d > 6 ? 0 : 12), id === 'verdict' ? Math.min(16, Math.max(1, Math.ceil(-now.card / step / 4) * 4 - 1)) : 16, still ? 0.35 : 0.6, (d - 2) * 0.25);
       // the bass, once the year's under way
-      if (full) { for (const [on, deg, len] of K.bass) if (s === on && (len > 2 || tune.band !== 'chip' || busy > 0.5)) put(n, 'bass', low(root + deg), len, s ? 0.7 : 0.9); }
+      if (full && quiet) { if (s === 0) put(n, 'bass', low(root), tune.band === 'chip' ? 3 : 12, 0.7); } // (a console's bass doesn't die away by itself)
+      else if (full) { for (const [on, deg, len] of K.bass) if (s === on && (len > 2 || tune.band !== 'chip' || busy > 0.5)) put(n, 'bass', low(root + deg), len, s ? 0.7 : 0.9); }
       else if (dark && s === 0) put(n, 'bass', low(root), 12, 0.55);
       // the beat: some of it is the band's, the rest the year's own
       if (full) {
         const g = groove[n % 32];
-        if (K.kick.includes(s)) put(n, 'kick', 0, 1, s ? 0.7 : 0.85);
-        if (K.snare.includes(s)) put(n, 'snare', s % 8 === 4 ? 0 : 1, 1, (now.runs ? 0.4 : 0.55) * (s % 4 ? 0.7 : 1));
-        if (K.ride?.includes(s)) put(n, 'ride', 0, 1, s % 8 === 4 ? 0.6 : 0.4, 0.35);
-        if (K.steam && n % 32 === 30) put(n, 'steam', 0, 3, 0.5, -0.5);
-        if (K.comp.includes(s)) for (const d of [0, 2, 4]) put(n, 'comp', mid(root + d), tune.band === 'room' ? 10 : 1.6, now.runs ? 0.35 : 0.45, -0.25);
-        if (g) put(n, 'hat', 0, 1, 0.25 + g * 0.45, n % 2 ? 0.3 : -0.2);
+        if (size >= 3 && K.kick.includes(s)) put(n, 'kick', 0, 1, s ? 0.7 : 0.85);
+        if (size >= 4 && K.snare.includes(s)) put(n, 'snare', s % 8 === 4 ? 0 : 1, 1, (now.runs ? 0.4 : 0.55) * (s % 4 ? 0.7 : 1));
+        if (size >= 2 && K.ride?.includes(s)) put(n, 'ride', 0, 1, s % 8 === 4 ? 0.6 : 0.4, 0.35);
+        if (size >= 4 && K.steam && n % 32 === 30) put(n, 'steam', 0, 3, 0.5, -0.5);
+        if (size >= 5 && K.comp.includes(s)) for (const d of [0, 2, 4]) put(n, 'comp', mid(root + d), tune.band === 'room' ? 10 : 1.6, now.runs ? 0.35 : 0.45, -0.25);
+        if (size >= 2 && g) put(n, 'hat', 0, 1, 0.25 + g * 0.45, n % 2 ? 0.3 : -0.2);
+        if (size >= 7 && s % 8 === 4) put(n, 'clap', 0, 1, 0.3, -0.15);
       } else if (dark && s % 8 === 4) put(n, 'hat', 0, 1, 0.22);
       // the chord broken up: more of it in a busier year, and on the longest streak it never misses one
       const streak = id === 'run' && there > -0.8, every = streak ? 1 : Math.max(K.arp || 4, busy > 0.75 ? 1 : 2);
-      if (dark ? s % 4 === 2 : full && (K.arp || streak) && n % every === 0 && (streak || groove[n % 32] > 0 || s % 4 === 0))
+      if (dark ? s % 4 === 2 : full && (K.arp && size >= 5 || streak) && n % every === 0 && (streak || groove[n % 32] > 0 || s % (quiet ? 8 : 4) === 0))
         put(n, 'arp', midi(root + [0, 2, 4, 7, 4, 2, 4, 7][Math.floor(n / every) % 8]) + 12, 1.5, dark ? 0.4 : streak ? 0.62 : 0.42, Math.floor(n / every) % 2 ? 0.45 : -0.45);
       // the name: said plainly as it opens, up high on the busiest day, lower while a page is being read, and
       // with a second voice once everybody's there. While the clock runs, the commits have it
@@ -154,7 +167,8 @@ export function playerOf(tune, { people, times }) {
       if (m) {
         const deg = sung(m, root), high = id === 'opening' || dark || id === 'day' || id === 'people' ? 12 : 0, at = midi(deg) + high;
         put(n, id === 'opening' || dark ? 'bell' : 'lead', at < 53 ? at + 12 : at > 86 ? at - 12 : at, m.len * 0.92, id === 'opening' ? 0.75 : high && !dark ? 0.8 : dark ? 0.55 : 0.5);
-        if (id === 'people' && there > 0) put(n, 'soft', midi(settle(deg - 2, root)) + high, m.len * 0.9, 0.5, -0.4);
+        if (id === 'people' && there > 0 || size >= 6 && full) put(n, 'soft', midi(settle(deg - 2, root)) + high, m.len * 0.9, id === 'people' ? 0.5 : 0.35, -0.4);
+        if (size >= 7 && full && at + 12 <= 86) put(n, 'bell', at + 12, m.len * 0.92, 0.3, 0.4);
       }
       // each commit as the clock passes it, higher as the year goes on
       if (now.runs && now.commits) put(n, 'plink', midi(settle(Math.round(now.done * 9) + n % 3, root)) + 24, 1, 0.3 + 0.5 * Math.min(1, Math.sqrt(now.commits / even / 4)), ((n * 7) % 11 - 5) / 8);

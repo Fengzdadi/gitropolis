@@ -107,6 +107,17 @@ const FACADE = /* glsl */`
       if (g.y < 0.19) col = vec3(0.85, 0.26, 0.05);          // planks
     }
   }
+  // A building with a crane on it isn't finished (vSite: how high it's got): bare floors at the top, with
+  // nothing behind their columns yet, a rail in orange round the deck, and below that it's as it'll be.
+  if (vSite > 0.0) {
+    float below = vSite - vFoot, storey = P(5.0);
+    if (below < uPx * 0.7) col = mix(vec3(0.50, 0.46, 0.40), vec3(0.40, 0.37, 0.33), step(0.5, fract(vSurfWP.x / P(5.0))));
+    else if (abs(sN.y) < 0.6 && below < min(storey * 3.0, vSite * 0.5)) {
+      vec2 g = vec2(fract(sFacade(vSurfWP, sN).x / P(5.0)), fract(below / storey));
+      col = min(g.x, g.y) < 0.3 ? vec3(0.44, 0.41, 0.37) : vec3(0.035, 0.03, 0.05);
+      if (below < uPx * 2.2) col = vec3(0.88, 0.33, 0.05);
+    }
+  }
   // (and light falls out of the door: a tent has no windows, but it glows at the foot)
   if (vUp > 0.5 && lampOn == 0.0 && abs(sN.y) < 0.5 && vFoot < P(8.0)) lampOn = 0.35;
   diffuseColor.rgb = col;
@@ -185,7 +196,7 @@ function inject(material, { shared, withPart, fragment, key, uniforms = {}, decl
 }
 
 export function addFacadeDetail(material, opts) {
-  inject(material, { ...opts, withPart: true, fragment: FACADE, key: 'facade', decl: '\nvarying float vUp, vFoot; varying vec2 vWork; float lampOn = 0.0;' });
+  inject(material, { ...opts, withPart: true, fragment: FACADE, key: 'facade', decl: '\nvarying float vUp, vFoot, vSite; varying vec2 vWork; float lampOn = 0.0;' });
   // (how bright a light is goes to the pixel pass in the alpha, which nothing else uses: see pixel.js)
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (sh, r) => {

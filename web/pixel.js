@@ -1,6 +1,6 @@
 // Retro pixel-art output: render the lit scene at a fraction of the resolution, then in one pass
-// quantise it to a fixed palette with ordered dithering, ink the silhouettes where depth jumps,
-// and blow it up with hard square pixels.
+// bring it to a fixed palette and draw the edges where depth jumps, then clear away the stray pixels
+// and blow it up with hard square ones.
 import * as THREE from 'three';
 import { PALETTE as BUILDING_PALETTE } from './buildings.js';
 
@@ -26,10 +26,13 @@ export const NIGHT_AT = `float nightAt(vec2 p) {
   return uNight * (uTurn > 0.0 ? 1.0 - smoothstep(${BAND.dark}, ${BAND.dusk}, off) : 1.0);
 }`;
 
-export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outline = '#14121c', pxUniform = null, night = { value: 0 }, turn = { value: 0 }, snow = { value: 0 }, time = { value: 0 } } = {}) {
+export function createPixelPipeline(renderer, scene, camera, { pixel = () => 3, outline = '#14121c', pxUniform = null, finer = { value: 1 }, night = { value: 0 }, turn = { value: 0 }, snow = { value: 0 }, time = { value: 0 } } = {}) {
   const size = new THREE.Vector2();
   const lowRes = new THREE.Vector2();
+  // (four samples to an art pixel, so a house a few pixels wide has the colour of its roof and its walls,
+  // and not of whichever window happened to be under the middle of each)
   const target = new THREE.WebGLRenderTarget(1, 1, {
+    samples: 4,
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
     depthTexture: new THREE.DepthTexture(1, 1),
   });
@@ -42,12 +45,12 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
       tColor: { value: target.texture }, tDepth: { value: target.depthTexture },
       uRes: { value: lowRes }, uPalette: { value: palette.map(c => new THREE.Vector3(c.r, c.g, c.b)) },
       uInk: { value: new THREE.Color(outline) }, uNear: { value: 1 }, uFar: { value: 1000 }, uOrtho: { value: 1 }, uEdgePx: { value: 0 },
-      uNight: night, uTurn: turn, uSnow: snow, uTime: time, uToWorld: { value: new THREE.Matrix4() }, uPx: { value: 1 },
+      uNight: night, uTurn: turn, uSnow: snow, uTime: time, uToWorld: { value: new THREE.Matrix4() }, uPx: { value: 1 }, uFiner: finer,
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
       uniform sampler2D tColor, tDepth; uniform vec2 uRes; uniform vec3 uPalette[${palette.length}];
-      uniform vec3 uInk; uniform float uNear, uFar, uOrtho, uEdgePx, uNight, uTurn, uSnow, uTime, uPx; uniform mat4 uToWorld; varying vec2 vUv;
+      uniform vec3 uInk; uniform float uNear, uFar, uOrtho, uEdgePx, uNight, uTurn, uSnow, uTime, uPx, uFiner; uniform mat4 uToWorld; varying vec2 vUv;
       ${NIGHT_AT}
       float lampAt(vec2 px) { return 1.0 - texture2D(tColor, (px + 0.5) / uRes).a; }
       float lin(float d) {
@@ -83,6 +86,7 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
       // the flakes: three depths of them, whole art pixels, the near ones bigger and faster
       float flakes(vec2 px) {
         float on = 0.0;
+        px = floor(px / uFiner);
         for (int k = 0; k < 3; k++) {
           float z = float(k), size = 34.0 - z * 6.0;
           vec2 q = px + vec2(floor(sin(uTime * 0.7 + z * 2.0) * 4.0) - floor(uTime * (4.0 + z * 2.0)), floor(uTime * (34.0 - z * 9.0)));
@@ -96,7 +100,18 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
       void main() {
         vec2 px = floor(vUv * uRes);
         vec3 c = toSRGB(clamp(texture2D(tColor, (px + 0.5) / uRes).rgb, 0.0, 1.0));
-        c += bayer4(px) * 0.022; // just enough to break up banding; more reads as noise (and muddies the overview)
+        // (many small things to a pixel come out greyer than any of them: brick and tile get a little of
+        // their red back. Sand and glass keep the colour they have)
+        float grey = dot(c, vec3(0.299, 0.587, 0.114));
+        c = clamp(mix(vec3(grey), c, 1.0 + 0.4 * smoothstep(0.17, 0.32, c.r - c.b)), 0.0, 1.0);
+        // where a neighbour is farther away is the edge of whatever is in front. In the isometric view a
+        // few art pixels' worth is enough, so neighbouring houses read as separate blocks: that's drawn in
+        // a darker shade of their own colour. Only a big jump, a tower's against the street, is in ink:
+        // with every house in black, a city of thousands was black specks
+        float d0 = depthAt(px);
+        float far = max(max(depthAt(px + vec2(1, 0)), depthAt(px - vec2(1, 0))), max(depthAt(px + vec2(0, 1)), depthAt(px - vec2(0, 1)))) - d0;
+        float least = uEdgePx > 0.0 ? uEdgePx : d0 * 0.012 + 2.0, edge = step(least, far), ink = uEdgePx > 0.0 ? step(least * 5.0, far) : edge;
+        c *= 1.0 - 0.5 * (edge - ink);
         // nearest palette entry, weighted towards how the eye judges brightness: per channel, 9·w² for
         // the luma weights w = (0.30, 0.59, 0.11) plus 0.35 overall, folded into one dot product (this
         // loop runs for every pixel against every palette colour)
@@ -106,14 +121,9 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
           float e = dot(d * d, vec3(0.30 * 0.30 * 9.0 + 0.35, 0.59 * 0.59 * 9.0 + 0.35, 0.11 * 0.11 * 9.0 + 0.35));
           if (e < bd) { bd = e; best = uPalette[k]; }
         }
-        // ink a pixel when a neighbour is much farther away: the silhouette of whatever is in front
-        float d0 = depthAt(px);
-        float far = max(max(depthAt(px + vec2(1, 0)), depthAt(px - vec2(1, 0))), max(depthAt(px + vec2(0, 1)), depthAt(px - vec2(0, 1))));
-        // in the isometric view a jump of a few art pixels' worth of depth is a building's edge: ink
-        // every silhouette, so neighbours read as separate blocks even from far off
-        float edge = step(uEdgePx > 0.0 ? uEdgePx : d0 * 0.012 + 2.0, far - d0);
         if (uSnow > 0.0) best = snowed(best, px);
-        best = mix(best, uInk, edge * 0.85);
+        best = mix(best, uInk, ink * 0.85);
+        float keep = 0.0; // (a light or a snowflake may well be a pixel on its own: see below)
         if (uSnow > 0.0) best *= mix(vec3(1.0), vec3(0.95, 0.97, 1.0), uSnow);
         // night (the year in review's): the evening reddens and goes blue over the finished picture, so
         // it keeps its few flat colours, and what has a light on (surfaces.js) isn't darkened with it
@@ -126,10 +136,11 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
           // a window is plain light, in one of two colours; a wall with light on it keeps its own, warmed
           if (lamp > 0.6) best = lamp > 0.85 ? vec3(1.0, 0.87, 0.53) : vec3(0.95, 0.66, 0.30);
           else if (lamp > 0.2) best = best * vec3(1.05, 0.80, 0.50) + vec3(0.10, 0.05, 0.0);
+          if (lamp > 0.2) keep = 1.0;
           else best = best * sky + vec3(0.16, 0.10, 0.03) * min(near, 1.5); // (and a little of it falls beside it)
         }
-        if (uSnow > 0.0) best = mix(best, mix(vec3(1.0), vec3(0.66, 0.76, 0.88), late), flakes(px));
-        gl_FragColor = vec4(best, 1.0);
+        if (uSnow > 0.0) { float f = flakes(px); best = mix(best, mix(vec3(1.0), vec3(0.66, 0.76, 0.88), late), f); keep = max(keep, f); }
+        gl_FragColor = vec4(best, 1.0 - keep);
       }`,
   }));
   const postScene = new THREE.Scene(); postScene.add(quad);
@@ -138,23 +149,45 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
   // is then blown up onto the canvas. Done straight onto the canvas it ran for every screen pixel of
   // an art pixel (four of them on a sharp screen), each working out the same colour from the same
   // 79 palette entries: nearly half of what a frame of a small city cost.
+  // On the way, a pixel that's like none of the four round it takes the colour of the one most like the
+  // others, as somebody drawing this would tidy it: at a city's size those are only noise.
   const art = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
   const blown = new THREE.Mesh(quad.geometry, new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { tArt: { value: art.texture }, uRes: { value: lowRes } },
+    uniforms: { tArt: { value: art.texture }, uRes: { value: lowRes }, uBig: { value: 1 } }, // (uBig: how many screen pixels to an art pixel, each way)
     vertexShader: quad.material.vertexShader,
-    fragmentShader: `uniform sampler2D tArt; uniform vec2 uRes; varying vec2 vUv;
-      void main() { gl_FragColor = texture2D(tArt, (floor(vUv * uRes) + 0.5) / uRes); }`,
+    fragmentShader: `uniform sampler2D tArt; uniform vec2 uRes; uniform float uBig;
+      vec3 at(vec2 p) { return texture2D(tArt, (p + 0.5) / uRes).rgb; }
+      bool unlike(vec3 a, vec3 b) { return dot(abs(a - b), vec3(0.30, 0.59, 0.11)) > 0.05; }
+      void main() {
+        vec2 p = floor(gl_FragCoord.xy / uBig);
+        vec4 own = texture2D(tArt, (p + 0.5) / uRes);
+        vec3 c = own.rgb, n = at(p + vec2(0, 1)), s = at(p - vec2(0, 1)), e = at(p + vec2(1, 0)), w = at(p - vec2(1, 0));
+        if (own.a > 0.5 && unlike(n, c) && unlike(s, c) && unlike(e, c) && unlike(w, c)) {
+          float ns = distance(n, s), ne = distance(n, e), nw = distance(n, w), se = distance(s, e), sw = distance(s, w), ew = distance(e, w);
+          vec4 off = vec4(ns + ne + nw, ns + se + sw, ne + se + ew, nw + sw + ew);
+          float least = min(min(off.x, off.y), min(off.z, off.w));
+          c = least == off.x ? n : least == off.y ? s : least == off.z ? e : w;
+        }
+        gl_FragColor = vec4(c, 1.0);
+      }`,
   }));
   const blowScene = new THREE.Scene(); blowScene.add(blown);
 
+  // (a very big picture has two samples to the pixel, not four: they're what it takes the memory for)
+  const fit = (w, h) => {
+    const samples = w * h > 4.5e6 ? 2 : 4;
+    if (target.samples !== samples) { target.dispose(); target.samples = samples; }
+    target.setSize(w, h); art.setSize(w, h);
+  };
+  let big = 1;
   function resize() {
     renderer.getDrawingBufferSize(size);
-    // one art pixel = `pixel` CSS pixels, whatever the screen density
-    const pr = renderer.getPixelRatio();
-    lowRes.set(Math.max(1, Math.floor(size.x / (pixel * pr))), Math.max(1, Math.floor(size.y / (pixel * pr))));
-    target.setSize(lowRes.x, lowRes.y);
-    art.setSize(lowRes.x, lowRes.y);
+    // one art pixel = `pixel()` screen pixels, a whole number, so they all come out the same size (the last
+    // ones, at the right and the top, may run off the edge)
+    big = pixel();
+    lowRes.set(Math.max(1, Math.ceil(size.x / big)), Math.max(1, Math.ceil(size.y / big)));
+    fit(lowRes.x, lowRes.y);
   }
   resize();
 
@@ -168,12 +201,12 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
     renderer.render(scene, camera);
     u.uToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     u.uPx.value = pxUniform?.value ?? 1;
-    // (straight to where it's going when that's already the art's size: a card's picture, or a canvas
-    // with one screen pixel to the art pixel)
-    const direct = out || (size.x === lowRes.x && size.y === lowRes.y);
-    renderer.setRenderTarget(direct ? out : art);
+    renderer.setRenderTarget(art);
     renderer.render(postScene, postCam);
-    if (!direct) { renderer.setRenderTarget(null); renderer.render(blowScene, postCam); }
+    // (a card's picture is the art's own size)
+    blown.material.uniforms.uBig.value = out ? 1 : big;
+    renderer.setRenderTarget(out);
+    renderer.render(blowScene, postCam);
     renderer.setRenderTarget(null);
   }
   let shot = null;
@@ -184,13 +217,13 @@ export function createPixelPipeline(renderer, scene, camera, { pixel = 3, outlin
     // the current view at exactly w × h art pixels, off screen (for share cards): an ImageData
     capture(w, h) {
       const keep = lowRes.clone();
-      lowRes.set(w, h); target.setSize(w, h);
+      lowRes.set(w, h); fit(w, h);
       shot ??= new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
       shot.setSize(w, h);
       draw(shot);
       const buf = new Uint8Array(w * h * 4);
       renderer.readRenderTargetPixels(shot, 0, 0, w, h, buf);
-      lowRes.copy(keep); target.setSize(keep.x, keep.y);
+      lowRes.copy(keep); fit(keep.x, keep.y);
       // WebGL rows run bottom-up
       const img = new ImageData(w, h), row = w * 4;
       for (let y = 0; y < h; y++) img.data.set(buf.subarray((h - 1 - y) * row, (h - y) * row), y * row);
