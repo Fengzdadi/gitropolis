@@ -986,14 +986,19 @@ $('#share').onclick = async () => {
   }
   openShare();
 };
-async function openShare(kind) {
-  if (kind === 'year') await Promise.race([naming(), new Promise(r => setTimeout(r, 2500))]);
+async function openShare() {
   const share = shareInfo();
-  if (share.year) naming().then(() => { Object.assign(share.year, called(share.year, given)); yearPreview(); });
+  // (the year's name is thought up, and its link's preview drawn, once its picture is asked for: not for
+  // everyone who shares the city. A name that takes too long is left for the next picture)
+  let coming = null;
+  const named = async () => {
+    await Promise.race([coming ??= naming().then(yearPreview), new Promise(r => setTimeout(r, 2500))]);
+    if (given) Object.assign(share.year, called(share.year, given));
+  };
   // a person's link previews with their card, drawn when first asked for: ask now, so it's ready
   // by the time the link is posted
   if (route && share.info.person) fetch(`/api/card/${route[1]}/${route[2]}.png${new URL(share.link).search}`).catch(() => {});
-  openShareDialog({ ...share, kind, play: openYear });
+  openShareDialog({ ...share, named, play: openYear });
 }
 // the year in review, played in this same city. (Its code is fetched when it's first asked for)
 async function openYear() {
@@ -1031,7 +1036,7 @@ function yearInfo(year, owner, repo) {
   // (for the telling: when its commits were made, and when a building went up or came down, in order)
   const inIt = t => t >= y.from && t < y.to, all = [...data.files, ...(data.gone || [])];
   const moves = [...all.filter(f => inIt(f.born)).map(f => [f.born, 1]), ...all.filter(f => inIt(f.died)).map(f => [f.died, -1])].sort((a, b) => a[0] - b[0]);
-  return { owner, repo, link, lang: LANG, url: link.replace(/^https:\/\//, ''), ...y, lit: !!last.lit, end: data.end, times: commits.filter(c => inIt(c[0])).map(c => c[0]), moves, view: last,
+  return { owner, repo, city: layout.kind, link, lang: LANG, url: link.replace(/^https:\/\//, ''), ...y, lit: !!last.lit, end: data.end, times: commits.filter(c => inIt(c[0])).map(c => c[0]), moves, view: last,
     pages: pages.map(p => ({ ...p, ...tr(null, p.zh), view: viewOf(p, y, last) })) };
 }
 // The city as each page of the year shows it: until: as it stood then (seconds); lit: only these

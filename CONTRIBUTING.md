@@ -50,6 +50,7 @@ Filming (`--gif`, `--video`, `--still`, `--card`) also needs Chrome, Chromium, E
 | `web/people.js` | Who joined when, for films: the figures gathering in front of the city, and the name signs |
 | `web/year.js` | A year in review: what a year did to the city, what kind of year that makes it, what set it apart (`traitsOf`: how unusual each fact is, and the name it gives), and the pages it's told in |
 | `web/story.js` | Those pages, played as one take in the live city (`main.js`'s `yearStage` moves it; `card.js` draws the pictures to save) |
+| `web/tune.js` · `web/band.js` | The music of a year in review: the notes, worked out from the repo's counts a step at a time as the pages go by, and the voices that play them. Fetched when somebody turns the sound on |
 | `web/cranes.js` | The tower cranes on the last page of a year when a lot was built (`main.js`'s `lastView` picks what that page shows) |
 | `web/png.js` | Palette PNGs for cards and stills (a quarter of the browser's own PNG) |
 | `web/vendor/` | three.js, d3-hierarchy, gifenc and mp4-muxer, vendored unmodified |
@@ -68,6 +69,8 @@ If your change is meant to move a repo, run `npm test -- --update`, read the sna
 `test/people.mjs` checks that a film's name signs stay clear of each other, of the districts' signs and of the title.
 
 Then `test/history.mjs` builds a few small repos on the spot (merges, moves git doesn't pair, deleted files, a history read only in part) and checks what the scanner makes of each file's birth and of the files deleted along the way. A change to how the scanner reads history should add a case there. `test/naming.mjs` checks which of Claude's names for a year the hosted site would use; it never asks for one.
+
+`test/music.mjs` plays the year in review's music without a sound: every kind of city has a band, the notes keep in range and in tune whatever the repo's called, and they follow the pages. How it sounds is for ears: play a few repos with the sound on.
 
 The page is in English and Chinese. Words written by code are `tr(English, Chinese)` (`web/words.js`), those in the markup have theirs in `data-zh`, and a page of the year in review has its own `zh` (`web/year.js`). Every line there has a number, a date or a name of the repo's own: leave out any that would do for another repo as well. `test/words.mjs` fails when one of the review's pages, a reason in `src/classify.mjs` or a label in the markup has no Chinese.
 

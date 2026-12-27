@@ -3,7 +3,9 @@
 // thing worth seeing to the next: the busiest day, the building worked on most, everyone who was there,
 // and last what kind of year it was. Nothing cuts: each page starts from where the one before left the
 // camera, the clock and the lights. Any page can be saved or shared as a picture of its own.
-// (What the pages say: year.js. How the pictures look: card.js. The city's side of it: main.js's yearStage.)
+// Music goes with it for whoever turns the sound on: it starts out silent, and what's saved or shared has none.
+// (What the pages say: year.js. How the pictures look: card.js. The city's side of it: main.js's yearStage.
+// The music: tune.js and band.js.)
 import { drawPage, yearWords, FORMATS } from './card.js';
 import { inShort } from './year.js';
 import { tr } from './words.js';
@@ -30,7 +32,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
   box.id = 'year-story'; box.tabIndex = -1;
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', `${year.year} ${tr('in review', '年度回顾')}`);
   box.innerHTML = `<div class="ys-top"><div class="ys-bars">${pages.map(() => '<i><b></b></i>').join('')}</div>
-      <button data-a="pause" aria-label="${tr('Pause', '暂停')}">❚❚</button><button data-a="close" aria-label="${tr('Close', '关闭')}">×</button></div>
+      <button data-a="sound" class="ys-sound" aria-pressed="false" hidden></button><button data-a="pause" aria-label="${tr('Pause', '暂停')}">❚❚</button><button data-a="close" aria-label="${tr('Close', '关闭')}">×</button></div>
     <canvas class="ys-lawn"></canvas>
     <div class="ys-panel" aria-hidden="true"><div class="ys-in"><p class="ys-head"></p><p class="ys-kick"></p><p class="ys-big"></p><div class="ys-track" hidden><div class="ys-months">${year.months.map((n, i) => `<div><i style="height:${n ? Math.max(6, n / Math.max(...year.months) * 100) : 0}%"></i><span>${tr('JFMAMJJASOND'[i], i + 1)}</span></div>`).join('')}</div><b></b></div><div class="ys-lines"></div></div></div>
     <button class="ys-go back" aria-label="${tr('Previous page', '上一页')}"></button><button class="ys-go" aria-label="${tr('Next page', '下一页')}"></button>
@@ -125,7 +127,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
   // ---- the telling
   // t: seconds into the page; travel: how many of them it takes to get there
   let at = -1, t = 0, travel = 0, from = null, to = null, warp = null, gain = 0, curve = ease, done = {}, spun = 0, green = 0;
-  let format = innerWidth < innerHeight ? 'story' : 'landscape', paused = false, held = false, ended = false;
+  let format = innerWidth < innerHeight ? 'story' : 'landscape', paused = false, held = false, ended = false, turns = 0, stopped = 0;
   // from one time to another, mostly by the calendar and a little by the work done: it lingers where
   // there's something to see, but never so that the months rush by after
   function warpOf(a, b) {
@@ -151,7 +153,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     const days = Math.abs(to.at - from.at) / 86400;
     travel = calm ? 0 : first ? 2.6 : back ? 1.2 : days > 2 ? Math.min(6.4, 2.8 + days / 365 * 5) : Math.abs(Math.log(to.zoom / from.zoom)) < 0.01 ? 0.7 : 1.9; // (nowhere to go: straight to it)
     gain = first ? 0 : Math.min(0.8, 12 / (warp.n / Math.max(1, travel) || 1)); // (busier: each one dimmer)
-    at = i; t = 0; done = {}; spun = 0;
+    at = i; t = 0; done = {}; spun = 0; turns++;
     if (page.id !== 'verdict') { words?.canvas.classList.remove('on'); $('.ys-next')?.classList.remove('on'); }
     if (page.id !== 'top') stage.light(null);
     stage.finale(null);
@@ -172,6 +174,8 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     if (ended) return;
     const page = pages[at], still = paused || held, last = at === pages.length - 1;
     if (!still) t += dt;
+    stopped = still ? stopped + dt : 0; // (a tap that turns the page isn't a stop)
+    if (loud) band?.follow({ key: turns, id: page.id, still: stopped > 0.15, ahead });
     const k = travel ? unit(t / travel) : 1, there = t - travel, passing = Math.abs(to.at - from.at) > 2 * 86400;
     if (!still || k >= 1) {
       // (the clock gets there a little before the camera)
@@ -223,10 +227,34 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     bars.forEach((b, i) => { b.style.transform = `scaleX(${i < at ? 1 : i > at ? 0 : unit(t / whole)})`; });
     if (t >= whole && !last && !calm) go(at + 1);
   }
+  // ---- the music. Nothing of it is fetched or worked out until the sound's turned on, and that takes a
+  // click: a page may make no sound before one.
+  let band = null, loud = false;
+  const sound = $('[data-a=sound]');
+  function setLoud(v) {
+    loud = v;
+    sound.textContent = v ? tr('♪ mute', '♪ 静音') : tr('♪ music', '♪ 放音乐');
+    sound.setAttribute('aria-label', tr('Music', '音乐')); sound.setAttribute('aria-pressed', v); sound.classList.toggle('on', v);
+    if (!v) return band?.hush(true);
+    if (band) return; // (it goes on with the next frame)
+    // (the player is made within the click, or Safari keeps it silent)
+    const ctx = new AudioContext();
+    ctx.resume();
+    band = { follow() {}, hush() {}, close: () => ctx.close() };
+    import('./band.js').then(({ openMusic }) => { if (ended) return; band = openMusic(ctx, year); if (!loud) band.hush(true); }, () => { band.close(); band = null; if (!ended) setLoud(false); });
+  }
+  if (window.AudioContext) { sound.hidden = false; sound.onclick = () => setLoud(!loud); setLoud(false); }
+  // how things will stand s seconds from now, for a note that lasts a step: see tune.js
+  const passed = T => { let l = 0, h = year.times.length; while (l < h) { const m = (l + h) >> 1; if (year.times[m] <= T) l = m + 1; else h = m; } return l; };
+  function ahead(s, step) {
+    const there = t + s - travel, days = (to.at - from.at) / 86400, runs = there < 0 && days > 2 && pages[at].id !== 'opening';
+    const clock = s => warp.at((curve === ease ? steady : curve)(unit((t + s) / travel / 0.92)));
+    return { there, runs, done: runs ? unit((t + s) / travel) : 1, commits: runs ? passed(clock(s + step)) - passed(clock(s)) : 0, card: there - (calm ? 0 : ASK) };
+  }
   const setPaused = v => { paused = v; $('[data-a=pause]').textContent = v ? '▶' : '❚❚'; $('[data-a=pause]').setAttribute('aria-label', v ? tr('Play', '播放') : tr('Pause', '暂停')); };
 
   function close() {
-    ended = true; box.remove(); stage.end();
+    ended = true; box.remove(); stage.end(); band?.close();
     removeEventListener('keydown', onKey, true); removeEventListener('resize', onResize);
     was?.focus?.(); closed?.();
   }
@@ -238,6 +266,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     if (e.target.matches?.('input') && e.key !== 'Tab') return; // (someone's typing)
     if (e.key === 'ArrowRight') go(at + 1);
     else if (e.key === 'ArrowLeft') go(at - 1);
+    else if (e.key === 'm' && !sound.hidden) setLoud(!loud);
     else if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); setPaused(!paused); }
     else if (e.key === 'Tab') { // the focus stays inside
       const all = [...box.querySelectorAll('button, input')].filter(b => b.offsetWidth && !b.disabled && getComputedStyle(b).visibility !== 'hidden'), i = all.indexOf(document.activeElement);
