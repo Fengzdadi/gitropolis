@@ -634,7 +634,7 @@ export async function filmCity(kind, format, info, stage, { people = false, prog
 // (year: the picture of a year in review, see year.js; its button says which year)
 const KINDS = { png: tr('image', '图片'), year: 'year', gif: 'GIF', mp4: tr('video', '视频'), badge: tr('README badge', 'README 徽章') };
 const BADGES = [['', tr('shields style', 'shields 风格')], ['pixel', tr('pixel', '像素')], ['card', tr('info card', '信息卡')]];
-export function openShareDialog({ info, capture, stage, link, filename, badge, year, play, kind = 'png' }) {
+export function openShareDialog({ info, capture, stage, link, filename, badge, year, named, play }) {
   document.getElementById('card-dialog')?.remove();
   const box = document.createElement('div');
   box.id = 'card-dialog';
@@ -656,11 +656,11 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
   const $ = s => box.querySelector(s), img = $('img'), video = $('video'), status = $('.card-view span');
   $('.card-head b').textContent = title; // (a name is data, never markup)
   if (!canFilmVideo()) $('[data-k=mp4]').hidden = true;
-  if (year) $('[data-k=year]').textContent = `${year.year} ${tr('in review', '年度回顾')}`; else { $('[data-k=year]').hidden = true; if (kind === 'year') kind = 'png'; }
+  if (year) $('[data-k=year]').textContent = `${year.year} ${tr('in review', '年度回顾')}`; else $('[data-k=year]').hidden = true;
   if (!badge) $('[data-k=badge]').hidden = true; // badges are served by gitropolis.dev, for public repos
   const badgeUrl = st => `${badge}/badge.svg${st ? `?style=${st}` : ''}`;
   const markdown = st => `[![gitropolis](${badgeUrl(st)})](${badge})`;
-  let format = innerWidth < innerHeight ? 'story' : 'landscape', blob = null, url = null, job = 0;
+  let kind = 'png', format = innerWidth < innerHeight ? 'story' : 'landscape', blob = null, url = null, job = 0;
   const still = () => kind === 'png' || kind === 'year', ext = () => still() ? 'png' : kind;
   const linkNow = () => kind === 'year' ? year.link : link;
   const name = () => `${filename}${kind === 'year' ? `-${year.year}` : ''}-${format}${kind === 'png' && $('[data-o=full]').checked ? '-full' : ''}.${ext()}`;
@@ -692,6 +692,8 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     status.hidden = false; status.textContent = still() ? tr('drawing…', '正在画…') : tr('filming…', '正在拍…');
     img.style.opacity = video.style.opacity = 0.35; blob = null;
     await new Promise(r => setTimeout(r, 40)); // let the status show first
+    if (kind === 'year') await named?.();
+    if (mine !== job) return;
     let b;
     try {
       b = still()
