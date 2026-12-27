@@ -18,11 +18,42 @@ const ARRIVE = 2.4, CHEER = 3.6; // the people: they've all set off by, and the 
 const MEET = CHEER + 1.3, STAY = 2.8; // whoever did the most is introduced at; and how long the telling waits when someone's been poked
 const BACK = 2.6; // the long quiet: when it's said that somebody came back
 const TURN = 4.4; // round the clock: how long the night takes to go round
+const NOW = -1; // among the pictures to save, what's on the screen
 const ASK = 1.7; // how long the last page keeps its question up
 const ease = k => k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2, out = k => 1 - (1 - k) ** 3, unit = k => Math.min(1, Math.max(0, k));
 
 // (the clock's own: it gets going, keeps one pace, and slows down again)
 const steady = (k, r = 0.2) => k < r ? k * k / (2 * r) / (1 - r) : k > 1 - r ? 1 - (1 - k) ** 2 / (2 * r) / (1 - r) : (k - r / 2) / (1 - r);
+
+// Part of the page as it's seen, drawn on a canvas whose units are the window's: boxes with their borders and
+// hard shadows, words where they were laid out, and canvases
+function paintSeen(g, el) {
+  const s = getComputedStyle(el), r = el.getBoundingClientRect(), num = v => parseFloat(v) || 0;
+  if (s.display === 'none' || s.visibility === 'hidden' || !+s.opacity || !r.width) return;
+  g.save(); g.globalAlpha *= s.opacity;
+  const cast = s.boxShadow.match(/^(rgba?\([^)]*\)) (-?[\d.]+)px (-?[\d.]+)px/), b = num(s.borderTopWidth);
+  if (cast) { g.fillStyle = cast[1]; g.fillRect(r.x + +cast[2], r.y + +cast[3], r.width, r.height); }
+  if (b) { g.fillStyle = s.borderTopColor; g.fillRect(r.x, r.y, r.width, r.height); }
+  g.fillStyle = s.backgroundColor; g.fillRect(r.x + b, r.y + b, r.width - b * 2, r.height - b * 2);
+  if (el.matches('canvas')) { g.imageSmoothingEnabled = s.imageRendering !== 'pixelated'; g.filter = s.filter; g.drawImage(el, r.x, r.y, r.width, r.height); }
+  if (s.overflowX === 'hidden') { g.beginPath(); g.rect(r.x + b, r.y + b, r.width - b * 2, r.height - b * 2); g.clip(); }
+  for (const c of el.childNodes) {
+    if (c.nodeType === 1) paintSeen(g, c);
+    if (c.nodeType !== 3 || !c.data.trim()) continue;
+    // (a line at a time: a new one starts where a letter is further down than the one before)
+    g.fillStyle = s.color; g.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const at = document.createRange(), lines = [];
+    for (let i = 0; i < c.length; i++) {
+      at.setStart(c, i); at.setEnd(c, i + 1);
+      const q = at.getClientRects()[0];
+      if (!q) continue;
+      if (!lines.length || q.top > lines.at(-1).y + q.height / 2) lines.push({ x: q.left, y: q.top, h: q.height, t: '' });
+      lines.at(-1).t += c.data[i];
+    }
+    for (const l of lines) { const m = g.measureText(l.t), up = m.fontBoundingBoxAscent; g.fillText(l.t, l.x, l.y + (l.h - up - m.fontBoundingBoxDescent) / 2 + up); }
+  }
+  g.restore();
+}
 
 // year: main.js's yearInfo; stage: its yearStage; capture: the city as a picture; closed: called once it's
 // over; ctx: the player for its sound, made in the click that opened it, or Safari keeps it silent (none:
@@ -220,6 +251,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   }
   function frame(dt) {
     if (ended) return;
+    if (look) { const f = look; look = null; queueMicrotask(f); } // (as soon as this frame's drawn)
     const page = pages[at], still = paused || held || shooting, last = at === pages.length - 1;
     visit = Math.max(0, visit - dt);
     if (!still && !visit) t += dt;
@@ -392,6 +424,35 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     if (few) { x.imageSmoothingEnabled = false; x.drawImage(few.upTo(few.kits.length), 0, c.height - few.tall * 2, c.width, few.tall * 2); }
     c.taken = true;
   }
+  // And what's on the screen just now, as it is, between the bar and the buttons; where those are, the address.
+  // (On a screen without fine pixels it's twice the size, so it stays sharp when it's posted)
+  let look = null; // what to do once the next frame's drawn: the city can only be copied then
+  function seen() {
+    const city = stage.canvas, px = city.width / innerWidth, k = px < 2 ? px * 2 : px, rh = innerHeight - TOP - FOOT, tag = words?.canvas.classList.contains('on') ? 0 : 34; // (the last page has the address on it)
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = Math.round(innerWidth * k); c.height = Math.round((rh + tag) * k);
+    g.setTransform(k, 0, 0, k, 0, -TOP * k);
+    g.imageSmoothingEnabled = false; g.drawImage(city, 0, 0, innerWidth, innerHeight);
+    for (const el of [lawn, panel, words?.canvas, sign]) if (el) paintSeen(g, el);
+    if (met >= 0) { // (the sign's post)
+      const r = sign.getBoundingClientRect(), v = n => parseFloat(sign.style.getPropertyValue(n));
+      g.fillStyle = '#14121c'; g.fillRect(r.x + v('--post') - 1, r.bottom - 3, 3, v('--up'));
+    }
+    if (!tag) return c;
+    g.fillStyle = '#14121c'; g.fillRect(0, innerHeight - FOOT, innerWidth, tag);
+    const s = getComputedStyle($('.ys-foot'));
+    let f = parseFloat(s.fontSize) + 1;
+    g.fillStyle = '#f2efe9'; g.textAlign = 'center';
+    do g.font = `${--f}px ${s.fontFamily}`; while (f > 8 && g.measureText(year.url).width > innerWidth - 24);
+    g.fillText(year.url, innerWidth / 2, innerHeight - FOOT + tag / 2 + f * 0.34);
+    return c;
+  }
+  const small = c => { // (its middle, cropped to the shape of the others)
+    const t = document.createElement('canvas'), x = t.getContext('2d'); t.width = 288; t.height = 180;
+    const w = Math.min(c.width, c.height * 1.6), h = w / 1.6;
+    x.imageSmoothingQuality = 'high'; x.drawImage(c, (c.width - w) / 2, (c.height - h) / 2, w, h, 0, 0, 288, 180);
+    return t;
+  };
   const picture = (i, format, k, named) => drawPage(format, year, pages[i], capture, { k, who: named && pages[i].id === 'people' ? friend : -1 });
   async function fill() {
     for (const i of [at, ...shots.keys()]) {
@@ -404,13 +465,16 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   function shoot() {
     if (shooting) return;
     shooting = true;
+    look = () => { if (!ended) offer(seen()); };
+  }
+  function offer(now) {
     const repo = `${year.owner ? `${year.owner}/` : ''}${year.repo}`;
     openShareDialog({ info: { owner: year.owner, repo: year.repo }, year, link: year.link, filename, moment: {
-      at, draw: picture, shown: fill,
-      pages: pages.slice(0, far + 1).map((p, i) => ({ i, label: p.id === 'verdict' ? tr('the whole year', '全年') : p.kicker, thumb: shots[i] })),
-      who: i => pages[i].id === 'people' && friend >= 0 ? year.folk[friend].name : null,
-      name: (i, format) => `${filename}-${year.year}-${i + 1}-${pages[i].id}-${format}.png`,
-      said: i => { const p = pages[i]; return p.id === 'verdict' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`) : tr(`${year.year} in ${repo}, ${p.kicker}: ${p.big}`, `${repo} 的 ${year.year}，${p.kicker}：${p.big}`); },
+      at: NOW, draw: async (i, ...how) => i === NOW ? now : picture(i, ...how), shown: fill,
+      pages: [{ i: NOW, label: tr('as you see it', '当前画面'), thumb: small(now), asIs: true }].concat(pages.slice(0, far + 1).map((p, i) => ({ i, label: p.id === 'verdict' ? tr('the whole year', '全年') : p.kicker, thumb: shots[i] }))),
+      who: i => pages[i]?.id === 'people' && friend >= 0 ? year.folk[friend].name : null,
+      name: (i, format) => i === NOW ? `${filename}-${year.year}-${at + 1}-${pages[at].id}.png` : `${filename}-${year.year}-${i + 1}-${pages[i].id}-${format}.png`,
+      said: i => { const p = pages[i === NOW ? at : i]; return p.id === 'verdict' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`) : tr(`${year.year} in ${repo}, ${p.kicker}: ${p.big}`, `${repo} 的 ${year.year}，${p.kicker}：${p.big}`); },
       closed: () => { shooting = false; if (!ended) box.focus(); },
     } });
   }

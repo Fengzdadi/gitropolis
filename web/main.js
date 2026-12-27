@@ -1340,6 +1340,7 @@ function yearStage() {
   const standing = i => files[i].born <= at && !(files[i].gone && files[i].died <= at);
   const stage = {
     get at() { return at; },
+    get canvas() { return renderer.domElement; }, // (only has its picture till the frame's over)
     get dark() { return shared.uNight.value; },
     get view() { return { center: controls.target.clone(), zoom: camera.zoom }; },
     // the clock, in seconds; gain: how bright the commits it passes flash (0: they don't; one that

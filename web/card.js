@@ -676,7 +676,7 @@ export async function filmCity(kind, format, info, stage, { people = false, prog
 // (year: the picture of a year in review, see year.js; its button says which year)
 const KINDS = { png: tr('image', '图片'), year: 'year', gif: 'GIF', mp4: tr('video', '视频'), badge: tr('README badge', 'README 徽章') };
 // (moment: opened from a year in review as it plays, it's about the pages played so far instead, one picture
-// each: { at: which, pages: [{ i, label, thumb }] (thumb: a canvas), draw(i, format, k, who), who(i): whose name
+// each: { at: which, pages: [{ i, label, thumb, asIs }] (thumb: a canvas; asIs: it comes in one shape and size), draw(i, format, k, who), who(i): whose name
 // can be on it (or null), name(i, format), said(i), shown(): the first is up, closed() })
 const BADGES = [['', tr('shields style', 'shields 风格')], ['pixel', tr('pixel', '像素')], ['card', tr('info card', '信息卡')]];
 export function openShareDialog({ info, capture, stage, link, filename, badge, year, named, play, moment }) {
@@ -736,7 +736,8 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
   async function render() {
     const mine = ++job;
     const isBadge = kind === 'badge';
-    $('.card-formats').hidden = isBadge; $('.card-badges').hidden = !isBadge;
+    const asIs = !!moment?.pages.find(p => p.i === page)?.asIs;
+    $('.card-formats').hidden = isBadge || asIs; $('.card-badges').hidden = !isBadge;
     for (const sel of ['[data-a=download]', '[data-a=share]']) $(sel).hidden = isBadge || (sel === '[data-a=share]' && $(sel).hidden);
     if (isBadge) {
       box.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
@@ -750,6 +751,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     box.querySelectorAll('[data-p]').forEach(b => { const on = +b.dataset.p === page; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     // (a picture's options, and a film's: who joined, when the city has more than one person to show)
     box.querySelectorAll('.card-hd').forEach(l => { l.hidden = l.classList.contains('card-film') ? still() || !info.crowd || !!info.person : !still() || kind !== 'png' && !!l.querySelector('[data-o=full]'); });
+    if (asIs) $('[data-o=hd]').parentElement.hidden = true;
     const whose = moment?.who(page);
     $('.card-who').hidden = !whose; if (whose) $('.card-who span').textContent = tr(`${whose}'s sign`, `${whose} 的名牌`);
     $('[data-a=copy]').hidden = !still();
