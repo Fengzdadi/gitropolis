@@ -91,7 +91,7 @@ export function inShort(v, lang) {
 }
 
 // What this repo's year had that most don't, the most unusual first. Each: how unusual (1: worth a
-// mention; under that it's left out), the page it's told on (kicker, big, lines, and what to light: files, a person's
+// mention; under that it's left out), the page it's told on (kicker, big, lines, days: the stretch of the year it's about, marked on a calendar, and what to light: files, a person's
 // buildings (who), those worked on in a span; none when another page has it already), and the name it gives the town, with the number that earns it.
 // And all of that in Chinese: name, proof, kicker, big (null: the same) and the lines. All of them are counts
 // from the scan (its habitsOf); a year read in part has no first commit, and one too short has no habits.
@@ -101,9 +101,9 @@ function traitsOf(v, y, data) {
   if (sure && night / known >= 0.2) add(night / known / 0.2, 'night', { share: night / known, kicker: 'after midnight', big: pct(night / known), lines: ['of the commits came between midnight and six,', "by the builders' own clocks."] },
     night / known >= 0.4 ? 'the night shift' : 'up past midnight', `${pct(night / known)} of commits came after midnight`, [night / known >= 0.4 ? '夜班工地' : '半夜还在改', `${pct(night / known)} 的提交在半夜`, '后半夜', null, '的提交在凌晨 0 点到 6 点之间，', '按每个人当地的时间算。']);
   if (sure) add(weekend / known / 0.4, 'weekend', { kicker: 'weekends', big: pct(weekend / known), lines: ['of the commits were made on a Saturday or a Sunday.'] }, 'open on weekends', `${pct(weekend / known)} of commits came at the weekend`, ['周末照常营业', `${pct(weekend / known)} 的提交在周末`, '周末', null, '的提交是在周六、周日做的。']);
-  if (y.run) { const [t, d] = y.run; add(d / 21, 'run', { kicker: 'the longest streak', big: `${d} days`, lines: ['in a row with a commit,', `${dayOf(t)} to ${dayOf(t + (d - 1) * 86400)}.`], span: [t, t + d * 86400] },
+  if (y.run) { const [t, d] = y.run; add(d / 21, 'run', { kicker: 'the longest streak', big: `${d} days`, lines: ['in a row with a commit,', `${dayOf(t)} to ${dayOf(t + (d - 1) * 86400)}.`], span: [t, t + d * 86400], days: [t, t + d * 86400] },
     d >= 100 ? 'a hundred days straight' : d >= 30 ? 'a month without a miss' : 'three weeks straight', `${d} days in a row with a commit`, [d >= 100 ? '百日连更' : d >= 30 ? '一个月没断更' : '三周没断更', `连续 ${d} 天有提交`, '最长的连更', `${d} 天`, '每天都有提交，', `从 ${dayOf(t, 'zh')}到 ${dayOf(t + (d - 1) * 86400, 'zh')}。`]); }
-  if (y.gap && v.commits >= 6) { const [t, d] = y.gap; add(d / 45, 'gap', { kicker: 'the longest gap', big: `${d} days`, lines: [`No commits after ${dayOf(t - 86400)}.`, `The next one came on ${dayOf(t + d * 86400)}.`] },
+  if (y.gap && v.commits >= 6) { const [t, d] = y.gap; add(d / 45, 'gap', { kicker: 'the longest gap', big: `${d} days`, lines: [`No commits after ${dayOf(t - 86400)}.`, `The next one came on ${dayOf(t + d * 86400)}.`], days: [t, t + d * 86400] },
     d >= 90 ? 'closed for the season' : 'back after a break', `${d} days went by without a commit`, [d >= 90 ? '停工一季' : '停工又复工', `有 ${d} 天没人提交`, '最长的空档', `${d} 天`, `${dayOf(t - 86400, 'zh')}之后没有提交，`, `下一次是 ${dayOf(t + d * 86400, 'zh')}。`]); }
   if (y.pair?.[2] >= 8) { const [a, b, k] = y.pair; add(Math.max(k / v.commits / 0.15, k / 60), 'pair', { kicker: 'changed together', big: `${n(k)} times`, lines: [`${fileName(a)} and ${fileName(b)}, in the same commit.`], files: [a, b] },
     'change one, get one free', `${fileName(a)} and ${fileName(b)} changed together ${n(k)} times`, ['改一送一', `${fileName(a)} 和 ${fileName(b)} 一起改了 ${n(k)} 次`, '总是一起改', `${n(k)} 次`, `${fileName(a)} 和 ${fileName(b)} 出现在同一次提交里。`]); }
@@ -203,9 +203,9 @@ export function pagesOf(v, repo) {
     // (a year that got going late, or stopped early, has an average no part of it was like: then it's that month's)
     const m = new Date(v.day.t * 1000).getUTCMonth(), monthly = v.months[m] / Math.max(1, Math.min(Date.UTC(v.year, m + 1, 1) / 1000, Math.max(v.from, v.began) + v.days * 86400) / 86400 - Date.UTC(v.year, m, 1) / 86400000);
     const next = share >= 1 ? null : share >= 0.1 ? [`That's ${pct(share)} of the year's.`, `占全年的 ${pct(share)}。`] : v.part || v.day.commits < rate * 2 ? null
-      : monthly >= rate * 2 && monthly >= 0.75 && v.day.commits >= monthly * 1.5 ? [`That month's average was ${n(Math.round(monthly))} a day, the year's ${rate >= 1 ? n(Math.round(rate)) : 'less than one'}.`, `那个月平均一天 ${n(Math.round(monthly))} 次，全年是 ${rate >= 1 ? n(Math.round(rate)) : '不到 1'} 次。`]
+      : monthly >= rate * 2 && monthly >= 0.75 && v.day.commits >= monthly * 1.5 ? [`That month's average was ${n(Math.round(monthly))} a day, the year's ${rate >= 1 ? n(Math.round(rate)) : 'less than one'}.`, `那个月平均一天 ${n(Math.round(monthly))} 次，全年${rate >= 1 ? `是 ${n(Math.round(rate))}` : '不到 1'} 次。`]
       : rate >= 0.75 ? [`The year's average was ${n(Math.round(rate))} a day.`, `全年平均一天 ${n(Math.round(rate))} 次。`] : [`The average was one every ${n(Math.round(1 / rate))} days.`, `平均 ${n(Math.round(1 / rate))} 天才有一次。`];
-    pages.push({ id: 'day', kicker: 'the busiest day', big: dayOf(v.day.t),
+    pages.push({ id: 'day', kicker: 'the busiest day', big: dayOf(v.day.t), days: [v.day.t, v.day.t + 86400],
       zh: { kicker: '最忙的一天', big: dayOf(v.day.t, 'zh'), lines: [`周${WEEK[wd]}，${n(v.day.commits)} 次提交。`, ...(next ? [next[1]] : [])] },
       lines: [`${n(v.day.commits)} commits, on a ${DAYS[wd]}.`, ...(next ? [next[0]] : [])] });
   }

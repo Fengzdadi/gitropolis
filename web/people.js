@@ -447,9 +447,9 @@ export function gatheringOf(crowd, w, maxH, maxS, hail = null) {
   return {
     canvas, w, h, tall, kits, marked: -1, // (marked: whose name is up, edged in a bright colour)
     // who stands at a spot of the canvas (-1: nobody), the nearer of two; and where the top of their head
-    // is, and how far up they jump
+    // is, how far up they jump, and where they stand
     who(x, y) { return slots.findIndex((s, i) => i < shownNow && x >= s.x && x < s.x + s.f.w && y - air >= s.foot - s.f.h && y - air < s.foot); },
-    head(i) { const { f, x, foot } = slots[i]; return { x: x + f.w / 2, y: foot + air - f.h * (kits[i].hat ? 1.2 : 1), jump: f.h * 0.55 }; },
+    head(i) { if (!slots[i]) return null; const { f, x, foot } = slots[i]; return { x: x + f.w / 2, y: foot + air - f.h * (kits[i].hat ? 1.2 : 1), jump: f.h * 0.55, foot: foot + air }; },
     // someone's poked: they jump and turn right round, and those about them hop, the further off the later
     poke(i) { if (slots[i]) pokes.push({ i, at: clock, x: slots[i].x, y: slots[i].foot }); },
     // with the first n of them on it, dt seconds of film after the last look (0: everyone is in place);
@@ -500,7 +500,8 @@ export function gatheringOf(crowd, w, maxH, maxS, hail = null) {
         } else {
           const c = since - x / w * 0.5; // since the cheer got to them
           lit ||= age < walk + 0.15;
-          if (since < 0 || c < 0) pose = age < walk + 0.7 || hail?.has(p) ? 1 : 0;
+          if (!dt && i === this.marked) pose = 2; // (in a picture, whoever it's of has their arms up)
+          else if (since < 0 || c < 0) pose = age < walk + 0.7 || hail?.has(p) ? 1 : 0;
           else if (c < 1.1) {
             pose = 2;
             up = c < 0.3 ? Math.round(Math.sin(c / 0.3 * Math.PI) * Math.max(1, f.h * 0.2)) : 0;
