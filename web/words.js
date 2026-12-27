@@ -1,5 +1,5 @@
-// The page's words, in the reader's language: English, or Chinese for someone whose browser is in it (or
-// with ?lang=zh). Which it is index.html decides, before anything is drawn, and says in <html lang>; what
+// The page's words, in the reader's language: English, or Chinese for someone whose browser is in it, who
+// picked it with the 中 / EN button, or with ?lang=zh. Which it is index.html decides, before anything is drawn, and says in <html lang>; what
 // stands in its markup has its Chinese beside it there (data-zh). Everything written by code is here or
 // where it's written, as tr(English, Chinese). A card made for a link's preview or by the CLI is in
 // English unless it's asked for, and so is a film the CLI records.

@@ -213,7 +213,7 @@ Filming runs in headless Chrome, so it looks the same on every machine. It needs
 | `--still <file>` | | one frame (`--shot hero\|aerial\|street\|plan`, `--no-hud`) |
 | `--card <file>` | | a share card PNG (`--shape landscape\|square\|story`, `--full` for full bleed) |
 | `--year [2026]` | this year | the year in review: with `--card`, its card (in any `--shape`); without, your browser opens on it, playing in the city |
-| `--lang <en\|zh>` | `en` for a card, else the browser's | the page, the year in review and share cards in English or Chinese (films from the command line are in English) |
+| `--lang <en\|zh>` | `en` for a card, else the one picked with the page's *中 / EN* button, else the browser's | the page, the year in review and share cards in English or Chinese (films from the command line are in English) |
 | `--static` | | hold the establishing shot while filming |
 | `--people` | | films: everyone who made a commit gathers in front of the city as they join (pixel style). Avatars come from GitHub, for the logins the scan can tell |
 | `--faces` | | with `--people`: ask GitHub whose account made each commit, so more of the crowd have their own face. Sends the repo's name and commit ids to GitHub; needs `GITHUB_TOKEN`, or `gh` signed in |
