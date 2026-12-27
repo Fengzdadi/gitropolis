@@ -19,6 +19,7 @@ import { openShareDialog, drawCard } from './card.js';
 import { yearsOf, yearOf, pagesOf, defaultYear, yearNow, called } from './year.js';
 import { crowdOf, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 import { canvasPNG } from './png.js';
+import { LANG, tr, CITY_PHRASE, CITY_PHRASE_ZH, reasonZh, troubleZh } from './words.js';
 
 const params = new URLSearchParams(location.search);
 // when filming, any error on the page goes straight back to the CLI (rather than a silent 90s wait);
@@ -26,7 +27,7 @@ const params = new URLSearchParams(location.search);
 const fail = msg => {
   if (params.get('record')) fetch('/fail', { method: 'POST', body: String(msg) }).catch(() => {});
   const l = document.getElementById('loading');
-  if (l) { l.textContent = `couldn't build the city: ${msg}`; l.style.display = 'block'; }
+  if (l) { l.textContent = `${tr("couldn't build the city: ", '没能建成这座城：')}${msg}`; l.style.display = 'block'; }
 };
 addEventListener('error', e => fail(e.message || e.error));
 addEventListener('unhandledrejection', e => fail(e.reason?.stack || e.reason));
@@ -45,13 +46,15 @@ const route = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(loca
 // its year in review; null for anything else
 const pageOf = (typed, year) => {
   const m = /(?:github\.com\/)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/.exec(typed.trim());
-  return m && `/${m[1]}/${m[2]}${year ? `?year=${yearNow()}` : ''}`;
+  // (a language asked for in the address goes along)
+  const ask = [year && `year=${yearNow()}`, params.has('lang') && `lang=${LANG}`].filter(Boolean).join('&');
+  return m && `/${m[1]}/${m[2]}${ask && `?${ask}`}`;
 };
 const loadingEl = document.getElementById('loading');
 if (STYLE === 'pixel') document.body.classList.add('waiting');
 // a little building site to watch while the city is surveyed (a first visit can take a minute)
 let stopWaiting = () => {};
-if (route) stopWaiting = startWaiting(loadingEl, `surveying ${route[1]}/${route[2]}`);
+if (route) stopWaiting = startWaiting(loadingEl, `${tr('surveying', '正在勘测')} ${route[1]}/${route[2]}`);
 // the city was asked for by index.html, while this code was still loading
 const resp = await window.__city;
 const isJSON = (resp.headers.get('content-type') || '').includes('json');
@@ -60,7 +63,8 @@ if (!route && !(resp.ok && isJSON)) {
   loadingEl.style.display = 'none';
   document.getElementById('landing').style.display = 'grid';
   const review = document.getElementById('go-year');
-  review.textContent = `${yearNow()} in review`;
+  review.textContent = `${yearNow()} ${tr('in review', '年度回顾')}`;
+  if (params.has('lang')) for (const a of document.querySelectorAll('#landing .eg a')) a.search = new URLSearchParams([...new URLSearchParams(a.search), ['lang', LANG]]);
   document.getElementById('go').onsubmit = e => {
     e.preventDefault();
     const to = pageOf(document.getElementById('repo').value, e.submitter === review);
@@ -71,7 +75,7 @@ if (!route && !(resp.ok && isJSON)) {
 if (!resp.ok) {
   const why = isJSON ? (await resp.json()).error : `the server said ${resp.status}`;
   stopWaiting();
-  loadingEl.textContent = why || "couldn't build that city";
+  loadingEl.textContent = tr(why || "couldn't build that city", troubleZh(resp.status, why));
   await new Promise(() => {});
 }
 const data = await resp.json();
@@ -222,7 +226,7 @@ renderer.domElement.addEventListener('webglcontextlost', () => {
   try { again = !!sessionStorage.getItem('gitropolis.lost'); } catch { /* no storage: reload anyway */ }
   if (again) {
     const n = document.getElementById('note');
-    n.textContent = 'the graphics card keeps resetting — reload the page to see the city again';
+    n.textContent = tr('the graphics card keeps resetting — reload the page to see the city again', '显卡一直在重置，刷新页面可以再看到这座城');
     n.classList.add('show');
     return;
   }
@@ -492,7 +496,7 @@ const studio = NEON ? null : timed('studio (all)', () => buildStudio({ name: STY
 if (studio) {
   document.body.classList.add('studio', `style-${STYLE}`);
   // (the page's words, in the pixel font's sharp cut: see index.html)
-  if (studio.style.uiFont) document.body.style.setProperty('--ui-font', `${PIXEL ? "'Gitropolis Pixel', " : ''}${studio.style.uiFont}`);
+  if (studio.style.uiFont) document.body.style.setProperty('--ui-font', `${PIXEL ? "'Gitropolis Pixel', " : ''}${studio.style.uiFont.replace(/monospace$/, 'var(--han) monospace')}`);
   document.body.style.setProperty('--ink', studio.style.ink);
   document.body.style.setProperty('--ink-soft', studio.style.inkSoft);
   document.body.style.setProperty('--paper', studio.style.background);
@@ -869,8 +873,8 @@ addEventListener('resize', fitWindow);
 const $ = s => document.querySelector(s);
 $('#hud h1').textContent = data.name;
 $('#hud .stats').textContent =
-  `${LIVE.toLocaleString()} buildings · ${data.stats.loc.toLocaleString()} LOC · ${data.stats.edges.toLocaleString()} imports · ${data.stats.commits.toLocaleString()} commits` +
-  (gone.length ? ` · ${gone.length.toLocaleString()} torn down lately` : '');
+  `${LIVE.toLocaleString()} ${tr('buildings', '栋楼')} · ${data.stats.loc.toLocaleString()} ${tr('LOC', '行代码')} · ${data.stats.edges.toLocaleString()} ${tr('imports', '条引用')} · ${data.stats.commits.toLocaleString()} ${tr('commits', '次提交')}` +
+  (gone.length ? tr(` · ${gone.length.toLocaleString()} torn down lately`, ` · 最近拆了 ${gone.length.toLocaleString()} 栋`) : '');
 stopWaiting();
 $('#loading').remove();
 document.body.classList.remove('waiting');
@@ -907,7 +911,7 @@ function layoutTrack() {
     const x = (d.getTime() / 1000 - data.start) / span * w;
     if (x - lastX > (short ? 34 : 40)) {
       const el = document.createElement('span');
-      el.textContent = short ? d.toLocaleString('en', { month: 'short' }) : String(d.getFullYear());
+      el.textContent = short ? tr(d.toLocaleString('en', { month: 'short' }), `${d.getMonth() + 1}月`) : String(d.getFullYear());
       el.style.left = `${x}px`; years.append(el);
       // (one that would stick out at either end runs under the buttons there: left out)
       const half = el.offsetWidth / 2;
@@ -967,17 +971,17 @@ new ResizeObserver(placeLinks).observe(links);
 // ---- links: the repo itself on GitHub (on the hosted site), sharing, the way home, gitropolis itself
 if (route) {
   const gh = `https://github.com/${route[1]}/${route[2]}`;
-  const a = document.createElement('a'); a.href = gh; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open this repository on GitHub'; a.textContent = data.name;
+  const a = document.createElement('a'); a.href = gh; a.target = '_blank'; a.rel = 'noopener'; a.title = tr('Open this repository on GitHub', '在 GitHub 上打开这个仓库'); a.textContent = data.name;
   $('#hud h1').replaceChildren(a);
   $('#gh-repo').href = gh; $('#gh-repo').hidden = false; $('#another').hidden = false;
+  if (params.has('lang')) $('#another').href = `/?lang=${LANG}`;
 }
-const CITY_PHRASE = { board: 'a circuit board', farm: 'a farm village', desert: 'a desert boomtown', industrial: 'a factory town', science: 'a science park', themepark: 'a theme park', resort: 'a seaside resort', capital: 'a planned capital', mountain: 'a mountain city', university: 'a university town', port: 'a port city', smalltown: 'a small town', manhattan: 'Manhattan', hongkong: 'Hong Kong', tokyo: 'Tokyo', la: 'Los Angeles', paris: 'Paris', venice: 'Venice', barcelona: 'Barcelona' };
 const shareLink = route ? `https://gitropolis.dev/${route[1]}/${route[2]}` : 'https://gitropolis.dev';
 $('#share').onclick = async () => {
   if (!pix || !layout) { // share cards are drawn in the pixel style; elsewhere, the link
-    try { await navigator.clipboard.writeText(shareLink); $('#share').textContent = 'link copied'; }
-    catch { prompt('Copy this link:', shareLink); }
-    setTimeout(() => { $('#share').textContent = 'share'; }, 1800);
+    try { await navigator.clipboard.writeText(shareLink); $('#share').textContent = tr('link copied', '链接已复制'); }
+    catch { prompt(tr('Copy this link:', '复制这个链接：'), shareLink); }
+    setTimeout(() => { $('#share').textContent = tr('share', '分享'); }, 1800);
     return;
   }
   openShare();
@@ -1004,7 +1008,7 @@ async function openYear() {
   const story = openStory({ year, capture, filename, stage: yearStage(),
     closed: () => history.replaceState(history.state, '', was),
     // (only where any repo can be asked for: a city scanned here is the only one its server has)
-    next: route && (typed => { const to = pageOf(typed, true); return to && to + (params.has('lang') ? `&lang=${LANG}` : ''); }) });
+    next: route && (typed => pageOf(typed, true)) });
   // (and so do the logins the site found: more of the people come with a face of their own)
   logins.then(() => { for (const p of year.folk) p.login ??= known.get(authors.indexOf(p.name))?.login; return loadFaces(year.folk); });
   // (its name is on the last page, so it has the length of the telling to get here)
@@ -1020,9 +1024,6 @@ const YEAR = data.start && (yearsOf(data).find(y => String(y) === params.get('ye
 let given = null, asked = null;
 const naming = () => asked ??= !route || !YEAR ? Promise.resolve() : fetch(`/api/name/${route[1]}/${route[2]}?year=${YEAR}${params.has('card') ? '&stored' : ''}`)
   .then(r => r.ok ? r.json() : null).then(n => { given = n; }).catch(() => {});
-// The name and its reasons are in Chinese for someone whose browser is (or with ?lang=zh); a card made
-// for a link's preview or by the CLI is in English unless it's asked for
-const LANG = params.get('lang') ?? (!params.has('card') && /^zh(?!-(TW|HK|MO|Hant))/i.test(navigator.language) ? 'zh' : 'en');
 // (a city scanned here may be of a private repo, so its card gives the site's address and not the repo's)
 function yearInfo(year, owner, repo) {
   const link = route ? `${shareLink}?year=${year}` : shareLink;
@@ -1031,7 +1032,7 @@ function yearInfo(year, owner, repo) {
   const inIt = t => t >= y.from && t < y.to, all = [...data.files, ...(data.gone || [])];
   const moves = [...all.filter(f => inIt(f.born)).map(f => [f.born, 1]), ...all.filter(f => inIt(f.died)).map(f => [f.died, -1])].sort((a, b) => a[0] - b[0]);
   return { owner, repo, link, lang: LANG, url: link.replace(/^https:\/\//, ''), ...y, lit: !!last.lit, end: data.end, times: commits.filter(c => inIt(c[0])).map(c => c[0]), moves, view: last,
-    pages: pages.map(p => ({ ...p, view: viewOf(p, y, last) })) };
+    pages: pages.map(p => ({ ...p, ...tr(null, p.zh), view: viewOf(p, y, last) })) };
 }
 // The city as each page of the year shows it: until: as it stood then (seconds); lit: only these
 // buildings lit; close: how many times nearer than the whole city it may go to frame them
@@ -1140,9 +1141,9 @@ function shareInfo() {
     stage: stageCity,
     info: {
       owner, repo,
-      phrase: CITY_PHRASE[layout.kind] || layout.kind,
-      reasons: layout.kind === data.identity?.city ? data.identity.reasons : [],
-      stats: [[LIVE, 'buildings'], [data.stats.loc, 'lines'], [data.stats.commits, 'commits']],
+      phrase: tr(CITY_PHRASE, CITY_PHRASE_ZH)[layout.kind] || layout.kind,
+      reasons: layout.kind !== data.identity?.city ? [] : tr(data.identity.reasons, data.identity.reasons.map(reasonZh).filter(Boolean)),
+      stats: [[LIVE, tr('buildings', '栋楼')], [data.stats.loc, tr('lines', '行代码')], [data.stats.commits, tr('commits', '次提交')]],
       years: [year(data.start), year(data.end)],
       activity(n) {
         const bins = new Array(n).fill(0);
@@ -1501,7 +1502,7 @@ function setLabels(on, quiet = false) {
   $('#names').classList.toggle('off', !on);
   $('#names').setAttribute('aria-pressed', String(on));
   if (quiet) return;
-  note(on ? 'names shown · L to hide' : 'names hidden · L to show');
+  note(on ? tr('names shown · L to hide', '名字已显示 · 按 L 隐藏') : tr('names hidden · L to show', '名字已隐藏 · 按 L 显示'));
   // remembered in this browser, so someone who'd rather not see them only says so once
   try { localStorage.setItem('gitropolis.names', on ? 'on' : 'off'); } catch { /* private window: not remembered */ }
 }
@@ -1593,13 +1594,13 @@ function hover(e) {
   // a person: their face and their name
   const who = (k, a) => { const d = row([k, authors[a]]); d.classList.add('who'); d.insertBefore(faceEl(a), d.lastChild); return d; };
   tip.replaceChildren(name,
-    row(['lines', `${f.loc.toLocaleString()} · `], ['commits', String(f.churn)]),
-    ...(f.gone ? [] : [row(['imports', `${f.imp.length} · `], ['imported by', String(inDeg[hoverId])])]),
-    row(['born', `${fmtDate(f.born)} · `], ['last edit', fmtDate(f.last)]),
-    ...(f.b !== undefined ? [who('built by', f.b)] : []),
-    ...(f.m !== undefined ? [who('most commits', f.m)] : []),
-    ...(f.gone ? [row(['deleted', fmtDate(f.died)])] : []),
-    ...(hoverLabel >= 0 ? [row(['district', `${labelSource[hoverLabel].path} · ${labelMembers[hoverLabel].filter(i => i < LIVE).length.toLocaleString()} files`])] : []));
+    row([tr('lines', '行数'), `${f.loc.toLocaleString()} · `], [tr('commits', '提交'), String(f.churn)]),
+    ...(f.gone ? [] : [row([tr('imports', '引用'), `${f.imp.length} · `], [tr('imported by', '被引用'), String(inDeg[hoverId])])]),
+    row([tr('born', '建于'), `${fmtDate(f.born)} · `], [tr('last edit', '最近改动'), fmtDate(f.last)]),
+    ...(f.b !== undefined ? [who(tr('built by', '建造者'), f.b)] : []),
+    ...(f.m !== undefined ? [who(tr('most commits', '提交最多'), f.m)] : []),
+    ...(f.gone ? [row([tr('deleted', '拆于'), fmtDate(f.died)])] : []),
+    ...(hoverLabel >= 0 ? [row([tr('district', '街区'), `${labelSource[hoverLabel].path} · ${labelMembers[hoverLabel].filter(i => i < LIVE).length.toLocaleString()} ${tr('files', '个文件')}`])] : []));
   tip.style.display = 'block';
   // on screen, however narrow it is and wherever the finger was (above the timeline, not under it)
   tip.style.left = `${Math.max(8, Math.min(e.clientX + 16, innerWidth - 380))}px`;
@@ -1705,9 +1706,9 @@ function frameWho() {
 }
 function syncWho() {
   whoBtn.classList.toggle('on', whoOpen || lit >= 0);
-  whoBtn.title = 'Who built what (B)';
+  whoBtn.title = tr('Who built what (B)', '谁盖了什么（B）');
   whoBack.hidden = lit < 0;
-  whoTitle.textContent = lit >= 0 ? '' : 'who built what';
+  whoTitle.textContent = lit >= 0 ? '' : tr('who built what', '谁盖了什么');
   whoFind.hidden = lit >= 0 || people.length <= 8;
   if (lit >= 0) cardWho(lit); else listWho();
   // the address says whose buildings are lit, so the link shows them too
@@ -1724,15 +1725,15 @@ function listWho() {
   const all = q ? people.filter(k => authors[k].toLowerCase().includes(q)) : people, match = all.slice(0, WHO_ROWS);
   const rows = match.map(k => {
     const r = tag('div', 'row'), b = tag('button');
-    b.title = `Light up ${authors[k]}'s buildings`;
+    b.title = tr(`Light up ${authors[k]}'s buildings`, `点亮 ${authors[k]} 盖的楼`);
     b.append(tag('span', '', authors[k]), tag('span', '', tally.b[k] ? tally.b[k].toLocaleString() : '–'));
     b.onclick = () => light(k);
     r.append(faceEl(k, 'lazy'), b);
     return r;
   });
-  if (all.length > match.length) rows.push(tag('div', 'more', `and ${(all.length - match.length).toLocaleString()} more: type a name`));
-  if (q && !match.length) rows.push(tag('div', 'more', 'nobody by that name'));
-  const sub = tag('div', 'sum', `${people.length.toLocaleString()} people · buildings each one added`);
+  if (all.length > match.length) rows.push(tag('div', 'more', tr(`and ${(all.length - match.length).toLocaleString()} more: type a name`, `还有 ${(all.length - match.length).toLocaleString()} 人，输入名字来找`)));
+  if (q && !match.length) rows.push(tag('div', 'more', tr('nobody by that name', '没有叫这个名字的人')));
+  const sub = tag('div', 'sum', tr(`${people.length.toLocaleString()} people · buildings each one added`, `${people.length.toLocaleString()} 人 · 每人盖了几栋楼`));
   const list = tag('div', 'list');
   list.append(...rows);
   whoBody.replaceChildren(sub, list);
@@ -1745,24 +1746,24 @@ function cardWho(k) {
   id.append(tag('b', '', authors[k]));
   const gh = tag('a', 'gh'); gh.hidden = true; id.append(gh);
   whoIs(k).then(v => { if (!v) return; gh.textContent = `@${v.login} ↗`; gh.href = `https://github.com/${encodeURIComponent(v.login)}`; gh.target = '_blank'; gh.rel = 'noopener'; gh.hidden = false; });
-  if (f.n) id.append(tag('small', '', `${f.n.toLocaleString()} commit${f.n > 1 ? 's' : ''} · ${ym(f.t[0])}${f.t[1] !== f.t[0] ? ` → ${ym(f.t[1])}` : ''}`));
+  if (f.n) id.append(tag('small', '', `${f.n.toLocaleString()} ${tr(f.n > 1 ? 'commits' : 'commit', '次提交')} · ${ym(f.t[0])}${f.t[1] !== f.t[0] ? ` → ${ym(f.t[1])}` : ''}`));
   top.append(faceEl(k, 'now', 160), id); // (52px, on screens up to 3×)
   // both counts side by side; the one picked says which of their buildings are lit
   const stats = tag('div', 'stats');
-  stats.setAttribute('role', 'group'); stats.setAttribute('aria-label', 'Light up the buildings they');
-  for (const [m, text] of [['b', 'built'], ['m', 'most commits']]) {
+  stats.setAttribute('role', 'group'); stats.setAttribute('aria-label', tr('Light up the buildings they', '点亮哪些楼'));
+  for (const [m, text] of [['b', tr('built', '盖的楼')], ['m', tr('most commits', '提交最多的楼')]]) {
     const b = tag('button');
     b.append(tag('span', '', tally[m][k].toLocaleString()), tag('small', '', text));
-    b.title = m === 'b' ? 'Buildings whose file they added' : 'Buildings where they made the most of the commits';
+    b.title = m === 'b' ? tr('Buildings whose file they added', '文件由这个人新增的楼') : tr('Buildings where they made the most of the commits', '这个人提交次数最多的楼');
     b.setAttribute('aria-pressed', String(m === mode));
     b.disabled = !tally[m][k];
     b.onclick = () => setMode(m);
     stats.append(b);
   }
   const spots = whereOf(k);
-  const share = tag('button', 'share', 'share their buildings');
+  const share = tag('button', 'share', tr('share their buildings', '分享这些楼'));
   share.onclick = () => $('#share').click();
-  whoBody.replaceChildren(top, stats, tag('div', 'sum', `of ${LIVE.toLocaleString()} buildings${spots.length ? ` · in ${spots.join(' · ')}` : ''}`),
+  whoBody.replaceChildren(top, stats, tag('div', 'sum', tr(`of ${LIVE.toLocaleString()} buildings${spots.length ? ` · in ${spots.join(' · ')}` : ''}`, `全城共 ${LIVE.toLocaleString()} 栋${spots.length ? ` · 分布：${spots.join(' · ')}` : ''}`)),
     ...(pix && layout ? [share] : []));
 }
 // what a share card says about one person
@@ -1772,7 +1773,7 @@ function personInfo(k) {
   return {
     name: authors[k], initial: initialOf(k),
     login: v?.login, img: v?.img,
-    n: tally[mode][k], of: LIVE, verb: mode === 'b' ? 'built' : 'made the most commits on',
+    n: tally[mode][k], of: LIVE, most: mode === 'm', verb: mode === 'b' ? tr('built', '盖了') : tr('made the most commits on', '提交最多的有'),
     where: whereOf(k).join(' · ') || null,
     commits: f.n || 0, years: f.t ? f.t.map(year) : [year(data.start), year(data.end)],
   };
@@ -1782,7 +1783,7 @@ function whereOf(k) {
   const where = new Map();
   for (let i = 0; i < LIVE; i++) if (OWN[mode](files[i]) === k) where.set(fileLabel[i], (where.get(fileLabel[i]) || 0) + 1);
   if (![...where].some(([d]) => d >= 0)) return [];
-  return [...where].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([d, c]) => `${d >= 0 ? labelSource[d].data.name : 'elsewhere'} ${c}`);
+  return [...where].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([d, c]) => `${d >= 0 ? labelSource[d].data.name : tr('elsewhere', '其他')} ${c}`);
 }
 const initialOf = k => (authors[k].match(/[\p{L}\p{N}]/u)?.[0] ?? '?').toUpperCase();
 
@@ -1851,7 +1852,7 @@ function faceEl(k, when = 'now', px = 64) {
     // (once one has loaded, it's there at once: the tooltip is made anew on every move)
     if (seen.has(src)) el.replaceChildren(img); else img.onload = () => { seen.add(src); el.replaceChildren(img); };
     el.href = `https://github.com/${encodeURIComponent(v.login)}`; el.target = '_blank'; el.rel = 'noopener';
-    el.title = `${v.login} on GitHub`;
+    el.title = tr(`${v.login} on GitHub`, `GitHub 上的 ${v.login}`);
   };
   if (known.has(k)) show(known.get(k));
   else if (when === 'lazy') { el.ask = () => whoIs(k).then(show); sighted.observe(el); }
@@ -1912,7 +1913,7 @@ if (!REC) {
     tick(dt);
     drawTrack();
     $('#date .d').textContent = fmtDate(data.start + shared.uTimeline.value * span);
-    $('#date .c').textContent = `commit ${ci.toLocaleString()} / ${commits.length.toLocaleString()}`;
+    $('#date .c').textContent = tr(`commit ${ci.toLocaleString()} / ${commits.length.toLocaleString()}`, `第 ${ci.toLocaleString()} / ${commits.length.toLocaleString()} 次提交`);
     controls.update();
     updateLabels();
     renderFrame();
@@ -2321,7 +2322,7 @@ if (CARD && pix && layout) {
 }
 
 if (YEAR && pix && layout) {
-  $('#year').textContent = `${YEAR} in review`; $('#year').hidden = false;
+  $('#year').textContent = `${YEAR} ${tr('in review', '年度回顾')}`; $('#year').hidden = false;
   $('#year').onclick = () => { if (lit >= 0) focus(-1); openYear(); };
 }
 // a link to a year (?year=2024) opens on its review

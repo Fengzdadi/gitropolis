@@ -445,14 +445,14 @@ check('what sets a year apart: when it was worked, what went together, and its o
     return [
       [y.clock.join(' '), '32 9 33'], [y.run[1], 32], [y.gap[1], 213], [y.pair.join(' '), 'a.js b.js 32'], [y.words.join(' '), '8 1 8 32'], [y.said.join(' | '), 'happy new year | Revert "work"'],
       [city.years[2023].clock, undefined], [late.traits.some(t => t.id === 'night'), false],
-      [[v.name, v.proof].join(': '), 'the town of inseparables: a.js and b.js changed together 32 times'], [v.traits.map(t => t.id).join(' '), 'pair night'],
+      [[v.name, v.proof].join(': '), 'change one, get one free: a.js and b.js changed together 32 times'], [v.traits.map(t => t.id).join(' '), 'pair night'],
       // two pages of it at most, after the year's own and before the people
       [pagesOf(v, 'it').map(p => p.id).join(' '), 'opening top pair night people verdict'],
       // the long quiet comes right before the coming back to life, however odd each was (one winter, not two)
       ...[['awake', 'gap'], ['gap', 'awake']].map(two => [pagesOf({ ...v, traits: two.map(id => ({ id })) }, 'it').map(p => p.id).join(' '), 'opening top gap awake people verdict']),
       [pagesOf({ ...v, traits: ['night', 'gap'].map(id => ({ id })) }, 'it').map(p => p.id).join(' '), 'opening top night gap people verdict'],
       // a year with nothing unusual about it goes by its kind, in both languages, with nothing to prove
-      [(y => [y.name, y.proof, y.zh.name, y.facts.length].join('|'))(yearOf(city, 2021)), 'the town that left a light on||还留着灯的小镇|0'],
+      [(y => [y.name, y.proof, y.zh.name, y.facts.length].join('|'))(yearOf(city, 2021)), 'barely touched||几乎没动|0'],
       [yearsOf(city).filter(y => !yearOf(city, y).name || !yearOf(city, y).zh.name).length, 0],
     ];
   } finally { clock = saved; zone = '+0000'; }
@@ -481,9 +481,9 @@ check('what sets a year apart: round the clock, by weekday, over New Year, in fe
       // (and they're the ones that did: the file that only got another name isn't among them)
       [y.went.map(([dir, ...on]) => `${dir}: ${on.map(i => city.files[i].p).sort().join(' ')}`).join(', '), `lib: ${old.slice(1).map(f => f.replace('lib', 'src')).sort().join(' ')}`], [far.years[2022].went, undefined],
       [far.years[2022].round.join(' '), '24 60 240'], [far.years[2022].moved, undefined],
-      [v.traits.map(t => t.id).join(' '), 'eve weekday'], [v.name, 'the town that worked through New Year'],
+      [v.traits.map(t => t.id).join(' '), 'eve weekday'], [v.name, 'worked through New Year'],
       [z.traits[0].id, 'round'], [pagesOf(z, 'far').find(p => p.id === 'round').share, 0.25], // (as many lights on as the six quietest hours had of the work)
-      [z.name, 'the town where the sun never sets'],
+      [z.name, 'somebody is always up'],
     ];
   } finally { clock = saved; zone = '+0000'; }
 });

@@ -69,6 +69,8 @@ If your change is meant to move a repo, run `npm test -- --update`, read the sna
 
 Then `test/history.mjs` builds a few small repos on the spot (merges, moves git doesn't pair, deleted files, a history read only in part) and checks what the scanner makes of each file's birth and of the files deleted along the way. A change to how the scanner reads history should add a case there. `test/naming.mjs` checks which of Claude's names for a year the hosted site would use; it never asks for one.
 
+The page is in English and Chinese. Words written by code are `tr(English, Chinese)` (`web/words.js`), those in the markup have theirs in `data-zh`, and a page of the year in review has its own `zh` (`web/year.js`). Every line there has a number, a date or a name of the repo's own: leave out any that would do for another repo as well. `test/words.mjs` fails when one of the review's pages, a reason in `src/classify.mjs` or a label in the markup has no Chinese.
+
 Before opening a pull request:
 
 1. **Run `npm test`.** Most changes shouldn't move any of the pinned repos, and none should change city type unless that's the point of the change.

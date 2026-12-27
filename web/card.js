@@ -5,14 +5,15 @@
 // pixels survive a social network's JPEG recompression and stay crisp on phone screens.
 import { canvasPNG } from './png.js';
 import { fileName, inShort, wordsOf } from './year.js';
+import { tr } from './words.js';
 import { loadFace, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 
 const INK = '#14121c', SOFT = '#4a4458', PAPER = '#f2efe9', ACCENT = '#c0413b', BAR_OFF = '#cdc8d2';
 const FONT = "'Pixelify Sans', monospace";
 export const FORMATS = {
-  landscape: { W: 1200, H: 630, label: 'link · X · LinkedIn' },
-  square: { W: 1080, H: 1080, label: 'square post' },
-  story: { W: 1080, H: 1920, label: 'story' },
+  landscape: { W: 1200, H: 630, name: tr('landscape', '横版'), label: tr('link · X · LinkedIn', '链接 · X · LinkedIn') },
+  square: { W: 1080, H: 1080, name: tr('square', '方形'), label: tr('square post', '帖子配图') },
+  story: { W: 1080, H: 1920, name: tr('story', '竖版'), label: tr('story', '手机全屏') },
 };
 // sizes that aren't offered in the dialog: GitHub's repository social preview (2:1)
 const EXTRA = { social: { W: 1280, H: 640 }, brand: { W: 1200, H: 630 } }; // and the site's own link preview
@@ -83,7 +84,7 @@ function drawHan(g, txt, x, y, px, w, color) {
 
 // where the text goes on a W × H design (and so the bands the city keeps clear of), and how to paint it
 function layout(g, format, info, { W, H, full, scale, people }) {
-  const lead = info.lead ?? 'built like '; // what comes before the phrase
+  const lead = info.lead ?? tr('built like ', '建得像 '); // what comes before the phrase
   const font = (px, w = 400) => { g.font = `${w} ${px}px ${FONT}`; g.letterSpacing = UNJOINED; };
   const width = (txt, px, w) => runsOf(txt).reduce((s, r) => s + (HAN.test(r) ? hanWidth(r, px, w) : (font(px, w), g.measureText(r).width)), 0);
   // largest size (down to a floor) at which a line fits
@@ -150,14 +151,14 @@ function layout(g, format, info, { W, H, full, scale, people }) {
   let bands, paint;
   if (info.person) {
     // one person's part: who, how many of the city's buildings, in which repo, where in it
-    const p = info.person, num = p.n.toLocaleString('en'), of = `of ${p.of.toLocaleString('en')} buildings`;
+    const p = info.person, num = p.n.toLocaleString('en'), of = tr(`of ${p.of.toLocaleString('en')} buildings`, `/ ${p.of.toLocaleString('en')} 栋楼`), at = tr('in', '在');
     const repo = info.owner ? `${info.owner}/${info.repo}` : info.repo;
-    const life = `${p.commits.toLocaleString('en')} commit${p.commits === 1 ? '' : 's'} · ${p.years[0]}${p.years[1] !== p.years[0] ? `–${p.years[1]}` : ''}`;
+    const life = `${p.commits.toLocaleString('en')} ${tr(p.commits === 1 ? 'commit' : 'commits', '次提交')} · ${p.years[0]}${p.years[1] !== p.years[0] ? `–${p.years[1]}` : ''}`;
     if (full) {
       // their tag in one corner (face, name, how many, where), the address in the other; when the two
       // won't both fit along the foot (a long name or repo, a square card), the address sits on the tag
       const z = n => Math.round(n * (scale || (format === 'story' ? 1.7 : format === 'square' ? 1.25 : 1.6)));
-      const l1 = `${p.verb} ${num} ${of}`, l2 = `in ${repo}`, room = W - M * 2 - P * 3;
+      const l1 = `${p.verb} ${num} ${of}`, l2 = `${at} ${repo}`, room = W - M * 2 - P * 3;
       const np = fit(p.name, z(30), room * 0.6, 600, z(20)), lp = Math.min(fit(l1, z(18), room * 0.6, 400), fit(l2, z(18), room * 0.6, 400));
       const name = short(p.name, np, room * 0.6), where = short(l2, lp, room * 0.6, 400);
       const textW = Math.max(width(name, np, 600), width(l1, lp), width(where, lp)), textH = np + z(22) * 2;
@@ -197,9 +198,9 @@ function layout(g, format, info, { W, H, full, scale, people }) {
         if (p.login) { y += 26; text(`@${p.login}`, x, y, 18, SOFT); }
         y += 46; text(p.verb, x, y, 20, SOFT);
         y += 62; text(num, x, y, 64, ACCENT, 600); text(` ${of}`, x + width(num, 64, 600), y, 20, SOFT);
-        y += 34; text('in', x, y, 20, SOFT);
-        const rp = fit(repo, 24, iw - width('in ', 20));
-        text(short(repo, rp, iw - width('in ', 20)), x + width('in ', 20), y, rp, INK, 600);
+        y += 34; text(at, x, y, 20, SOFT);
+        const rp = fit(repo, 24, iw - width(`${at} `, 20));
+        text(short(repo, rp, iw - width(`${at} `, 20)), x + width(`${at} `, 20), y, rp, INK, 600);
         let b = H - M - P - 4;
         const up = fit(info.url, 20, iw, 600, 11);
         text(short(info.url, up, iw), x, b, up, INK, 600);
@@ -224,8 +225,8 @@ function layout(g, format, info, { W, H, full, scale, people }) {
         panel(M, by, W - M * 2, botH);
         let y = by + P + z(22); text(p.verb, x, y, z(20), SOFT);
         y += z(76); text(num, x, y, z(68), ACCENT, 600); text(` ${of}`, x + width(num, z(68), 600), y, z(22), SOFT);
-        const rw = iw - width('in ', z(20)), rp = fit(repo, z(26), rw);
-        y += z(36); text('in', x, y, z(20), SOFT); text(short(repo, rp, rw), x + width('in ', z(20)), y, rp, INK, 600);
+        const rw = iw - width(`${at} `, z(20)), rp = fit(repo, z(26), rw);
+        y += z(36); text(at, x, y, z(20), SOFT); text(short(repo, rp, rw), x + width(`${at} `, z(20)), y, rp, INK, 600);
         for (const l of where) { y += z(24); text(l, x, y, z(16), SOFT); }
         y += z(26); text(life, x, y, z(16), SOFT);
         const up = fit(info.url, z(24), iw, 600, 11);
@@ -256,11 +257,11 @@ function layout(g, format, info, { W, H, full, scale, people }) {
     // (a line of text in runs of its own size and colour, from cx along the baseline by)
     const runs = (list, cx, by) => { for (const [t, px, color, w] of list) { text(t, cx, by, px, color, w); cx += width(t, px, w); } };
     const runsW = list => list.reduce((s, [t, px, , w]) => s + width(t, px, w), 0);
-    const count = n => [[n.toLocaleString('en'), z(40), ACCENT, 600], [n === 1 ? ' person' : ' people', z(18), SOFT, 400]];
+    const count = n => [[n.toLocaleString('en'), z(40), ACCENT, 600], [tr(n === 1 ? ' person' : ' people', ' 人'), z(18), SOFT, 400]];
     const cw = crowd && runsW(count(crowd.length)) + z(14) * 2, ch = z(40) + z(14) * 2 - z(6), cy = M + dh + z(12);
     // and the film's last look, everyone there: the number big, between the top corners where it
     // fits there and under them where it doesn't
-    const sum = crowd && [[crowd.length.toLocaleString('en'), z(64), ACCENT, 600], [' people', z(32), INK, 600]];
+    const sum = crowd && [[crowd.length.toLocaleString('en'), z(64), ACCENT, 600], [tr(' people', ' 人'), z(32), INK, 600]];
     const years = info.years[1] !== info.years[0] ? `${info.years[0]}–${info.years[1]}` : String(info.years[0]);
     const lw = crowd && runsW(sum) + P * 2 + z(32), lh = P * 2 + z(20) + z(64) + z(30), lx = Math.round((W - lw) / 2);
     const ly = lx > M + Math.max(tagW, urlW) + z(16) && lx + lw < W - M - dw - z(16) ? M : Math.max(uy + urlH, M + dh) + z(16);
@@ -276,7 +277,7 @@ function layout(g, format, info, { W, H, full, scale, people }) {
       }
       if (crowd && now?.last) {
         panel(lx, ly, lw, lh);
-        text('built by', W / 2, ly + P + z(18), z(20), SOFT, 400, 'center');
+        text(tr('built by', '建造者'), W / 2, ly + P + z(18), z(20), SOFT, 400, 'center');
         runs(sum, lx + (lw - runsW(sum)) / 2, ly + P + z(20) + z(54));
         text(years, W / 2, ly + P + z(20) + z(64) + z(22), z(20), SOFT, 400, 'center');
       } else if (crowd && now) {
@@ -597,7 +598,7 @@ export async function filmCity(kind, format, info, stage, { people = false, prog
     for (const [codec, mc] of [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42e028', 'avc'], ['vp09.00.40.08', 'vp9']]) {
       if ((await VideoEncoder.isConfigSupported({ ...base, codec }).catch(() => ({})))?.supported) { config = { ...base, codec }; muxCodec = mc; break; }
     }
-    if (!config) throw new Error("this browser can't encode video");
+    if (!config) throw new Error(tr("this browser can't encode video", '这个浏览器不能编码视频'));
     const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
     const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: muxCodec, width: OW, height: OH }, fastStart: 'in-memory' });
     let failed = null;
@@ -631,31 +632,31 @@ export async function filmCity(kind, format, info, stage, { people = false, prog
 // the share dialog: pick a shape and a kind (picture, GIF, video), see it, download it, copy it,
 // or hand it to the phone's share sheet
 // (year: the picture of a year in review, see year.js; its button says which year)
-const KINDS = { png: 'image', year: 'year', gif: 'GIF', mp4: 'video', badge: 'README badge' };
-const BADGES = [['', 'shields style'], ['pixel', 'pixel'], ['card', 'info card']];
+const KINDS = { png: tr('image', '图片'), year: 'year', gif: 'GIF', mp4: tr('video', '视频'), badge: tr('README badge', 'README 徽章') };
+const BADGES = [['', tr('shields style', 'shields 风格')], ['pixel', tr('pixel', '像素')], ['card', tr('info card', '信息卡')]];
 export function openShareDialog({ info, capture, stage, link, filename, badge, year, play, kind = 'png' }) {
   document.getElementById('card-dialog')?.remove();
   const box = document.createElement('div');
   box.id = 'card-dialog';
-  const title = info.person ? `share ${info.person.name}'s buildings` : 'share this city';
-  box.innerHTML = `<div class="card-panel" role="dialog" aria-modal="true" aria-label="Share">
-    <div class="card-head"><b></b><button class="card-x" aria-label="Close">×</button></div>
+  const title = info.person ? tr(`share ${info.person.name}'s buildings`, info.person.most ? `分享 ${info.person.name} 提交最多的楼` : `分享 ${info.person.name} 盖的楼`) : tr('share this city', '分享这座城市');
+  box.innerHTML = `<div class="card-panel" role="dialog" aria-modal="true" aria-label="${tr('Share', '分享')}">
+    <div class="card-head"><b></b><button class="card-x" aria-label="${tr('Close', '关闭')}">×</button></div>
     <div class="card-kinds">${Object.entries(KINDS).map(([id, l]) => `<button data-k="${id}">${l}</button>`).join('')}</div>
-    <div class="card-formats">${Object.entries(FORMATS).map(([id, f]) => `<button data-f="${id}">${id}<small>${f.label}</small></button>`).join('')}</div>
-    <div class="card-view"><span>drawing…</span><img alt="Share card preview"><video muted loop playsinline controls hidden></video>
-      <div class="card-badges" hidden>${BADGES.map(([st, l]) => `<div><img data-b="${st}" alt="${l} badge"><button data-md="${st}">copy Markdown</button><small>${l}</small></div>`).join('')}</div></div>
+    <div class="card-formats">${Object.entries(FORMATS).map(([id, f]) => `<button data-f="${id}">${f.name}<small>${f.label}</small></button>`).join('')}</div>
+    <div class="card-view"><span>${tr('drawing…', '正在画…')}</span><img alt="${tr('Share card preview', '分享图预览')}"><video muted loop playsinline controls hidden></video>
+      <div class="card-badges" hidden>${BADGES.map(([st, l]) => `<div><img data-b="${st}" alt="${l} badge"><button data-md="${st}">${tr('copy Markdown', '复制 Markdown')}</button><small>${l}</small></div>`).join('')}</div></div>
     <div class="card-actions">
-      <label class="card-hd"><input type="checkbox" data-o="full"> full bleed</label>
-      <label class="card-hd"><input type="checkbox" data-o="hd"> extra sharp (3×)</label>
-      <label class="card-hd card-film"><input type="checkbox" data-o="people" checked> who joined</label>
-      <button data-a="play" hidden>▶ page by page</button><button data-a="download">download</button><button data-a="copy">copy image</button>
-      <button data-a="share" hidden>share…</button><button data-a="link">copy link</button>
+      <label class="card-hd"><input type="checkbox" data-o="full"> ${tr('full bleed', '铺满画面')}</label>
+      <label class="card-hd"><input type="checkbox" data-o="hd"> ${tr('extra sharp (3×)', '更清晰（3×）')}</label>
+      <label class="card-hd card-film"><input type="checkbox" data-o="people" checked> ${tr('who joined', '显示建造者')}</label>
+      <button data-a="play" hidden>${tr('▶ page by page', '▶ 逐页播放')}</button><button data-a="download">${tr('download', '下载')}</button><button data-a="copy">${tr('copy image', '复制图片')}</button>
+      <button data-a="share" hidden>${tr('share…', '分享…')}</button><button data-a="link">${tr('copy link', '复制链接')}</button>
     </div></div>`;
   document.body.append(box);
   const $ = s => box.querySelector(s), img = $('img'), video = $('video'), status = $('.card-view span');
   $('.card-head b').textContent = title; // (a name is data, never markup)
   if (!canFilmVideo()) $('[data-k=mp4]').hidden = true;
-  if (year) $('[data-k=year]').textContent = `${year.year} in review`; else { $('[data-k=year]').hidden = true; if (kind === 'year') kind = 'png'; }
+  if (year) $('[data-k=year]').textContent = `${year.year} ${tr('in review', '年度回顾')}`; else { $('[data-k=year]').hidden = true; if (kind === 'year') kind = 'png'; }
   if (!badge) $('[data-k=badge]').hidden = true; // badges are served by gitropolis.dev, for public repos
   const badgeUrl = st => `${badge}/badge.svg${st ? `?style=${st}` : ''}`;
   const markdown = st => `[![gitropolis](${badgeUrl(st)})](${badge})`;
@@ -688,7 +689,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     box.querySelectorAll('.card-hd').forEach(l => { l.hidden = l.classList.contains('card-film') ? still() || !info.crowd || !!info.person : !still() || kind === 'year' && !!l.querySelector('[data-o=full]'); });
     $('[data-a=copy]').hidden = !still();
     $('[data-a=play]').hidden = kind !== 'year' || !play;
-    status.hidden = false; status.textContent = still() ? 'drawing…' : 'filming…';
+    status.hidden = false; status.textContent = still() ? tr('drawing…', '正在画…') : tr('filming…', '正在拍…');
     img.style.opacity = video.style.opacity = 0.35; blob = null;
     await new Promise(r => setTimeout(r, 40)); // let the status show first
     let b;
@@ -698,10 +699,10 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
         : await filmCity(kind === 'gif' ? 'gif' : 'mp4', format, info, stage, {
           people: $('[data-o=people]').checked,
           cancelled: () => mine !== job,
-          progress: (i, n) => { status.textContent = `filming… ${Math.round(i / n * 100)}%`; },
+          progress: (i, n) => { status.textContent = `${tr('filming…', '正在拍…')} ${Math.round(i / n * 100)}%`; },
         });
     } catch (err) {
-      if (mine === job) status.textContent = `couldn't make that: ${err.message || err}`;
+      if (mine === job) status.textContent = `${tr("couldn't make that: ", '没能做出来：')}${err.message || err}`;
       return;
     }
     if (mine !== job || !b) return;
@@ -712,7 +713,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     img.hidden = isVideo; video.hidden = !isVideo; $('[data-a=download]').hidden = false;
     if (isVideo) { video.src = url; video.play().catch(() => {}); } else { video.removeAttribute('src'); img.src = url; }
     img.style.opacity = video.style.opacity = 1; status.hidden = true;
-    $('[data-a=download]').textContent = `download ${still() ? 'PNG' : KINDS[kind]} · ${(b.size / 1e6).toFixed(1)} MB`;
+    $('[data-a=download]').textContent = `${tr('download', '下载')} ${still() ? 'PNG' : KINDS[kind]} · ${(b.size / 1e6).toFixed(1)} MB`;
     $('[data-a=share]').hidden = !navigator.canShare?.({ files: [new File([b], name(), { type: b.type })] });
   }
   box.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => { format = b.dataset.f; render(); }; });
@@ -725,22 +726,26 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     a.href = url; a.download = name(); a.click();
   };
   $('[data-a=copy]').onclick = async e => {
-    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); flash(e.target, 'copied'); }
-    catch { flash(e.target, "can't copy here"); }
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); flash(e.target, tr('copied', '已复制')); }
+    catch { flash(e.target, tr("can't copy here", '这里不能复制')); }
   };
   $('[data-a=share]').onclick = async () => {
-    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: kind === 'year' ? (year.lang === 'zh' ? `${year.owner ? year.owner + '/' : ''}${year.repo} 的 ${year.year}：${inShort(year, 'zh')}` : `${year.year} in ${year.owner ? year.owner + '/' : ''}${year.repo}: ${inShort(year)}`) : info.person ? `${info.person.name} ${info.person.verb} ${info.person.n} of the ${info.person.of} buildings in ${info.owner ? info.owner + '/' : ''}${info.repo}` : `${info.owner ? info.owner + '/' : ''}${info.repo} is built like ${info.phrase}`, url: linkNow() }); }
+    const repo = `${info.owner ? `${info.owner}/` : ''}${info.repo}`, p = info.person;
+    const said = kind === 'year' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`)
+      : p ? tr(`${p.name} ${p.verb} ${p.n} of the ${p.of} buildings in ${repo}`, `${repo} 的 ${p.of} 栋楼里，有 ${p.n} 栋${p.most ? `数 ${p.name} 提交最多` : `是 ${p.name} 盖的`}`)
+      : tr(`${repo} is built like ${info.phrase}`, `${repo} 建得像${info.phrase}`);
+    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: said, url: linkNow() }); }
     catch { /* cancelled */ }
   };
   box.querySelectorAll('[data-md]').forEach(b => {
     b.onclick = async () => {
-      try { await navigator.clipboard.writeText(markdown(b.dataset.md)); flash(b, 'copied'); }
-      catch { prompt('Copy this into your README:', markdown(b.dataset.md)); }
+      try { await navigator.clipboard.writeText(markdown(b.dataset.md)); flash(b, tr('copied', '已复制')); }
+      catch { prompt(tr('Copy this into your README:', '把这段复制到 README：'), markdown(b.dataset.md)); }
     };
   });
   $('[data-a=link]').onclick = async e => {
-    try { await navigator.clipboard.writeText(linkNow()); flash(e.target, 'link copied'); }
-    catch { prompt('Copy this link:', linkNow()); }
+    try { await navigator.clipboard.writeText(linkNow()); flash(e.target, tr('link copied', '链接已复制')); }
+    catch { prompt(tr('Copy this link:', '复制这个链接：'), linkNow()); }
   };
   render();
 }

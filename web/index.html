@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gitropolis</title>
+<script>
+  // The page is in Chinese for someone whose browser is, or with ?lang=zh (web/words.js); a card made for
+  // a link's preview, and what the CLI records, is in English unless it's asked for
+  {
+    const q = new URLSearchParams(location.search), asked = q.get('lang');
+    if (asked ? /^zh/i.test(asked) : !q.has('card') && !q.has('record') && /^zh(?!-(TW|HK|MO|Hant))/i.test(navigator.language)) document.documentElement.lang = 'zh-CN';
+  }
+</script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -52,6 +60,8 @@
   @font-face { font-family: 'Gitropolis Pixel'; src: url(data:font/woff2;base64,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) format('woff2'); }
   /* sizes at which a square of that font is a whole number of screen pixels: 2, 3, 4 and 6 of them on a
      sharp screen (an ordinary one has no size between 11 and 22 px, so there --t is a square and a half) */
+  :root { --han: ; } /* (what Chinese is set in, which the pixel fonts don't have) */
+  :root:lang(zh) { --han: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', ; }
   :root { --t-small: 11px; --t: 16.5px; --t-big: 22px; --t-title: 33px; --t-step: 5.5px; }
   @media (min-resolution: 1.4dppx) and (max-resolution: 1.6dppx) { :root { --t-small: 14.6667px; --t: 14.6667px; --t-title: 36.6667px; --t-step: 7.3333px; } }
   @media (min-resolution: 2.5dppx) { :root { --t: 14.6667px; --t-step: 3.6667px; } }
@@ -60,7 +70,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
-    font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    font-family: 'JetBrains Mono', var(--han) ui-monospace, monospace; }
   canvas { display: block; }
   #hud { position: fixed; top: 20px; left: 24px; pointer-events: none; }
   #hud h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: .04em; color: #fff;
@@ -101,11 +111,11 @@
     text-align: right; pointer-events: none; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--neon); letter-spacing: .3em; }
   /* lit styles: ink on paper, no glow */
-  body.studio { background: var(--paper); color: var(--ink); font-family: Inter, sans-serif; }
-  body.studio #hud h1 { font-family: 'Instrument Serif', serif; font-weight: 400; font-size: 40px; color: var(--ink); text-shadow: none; letter-spacing: 0; }
+  body.studio { background: var(--paper); color: var(--ink); font-family: Inter, var(--han) sans-serif; }
+  body.studio #hud h1 { font-family: 'Instrument Serif', var(--han) serif; font-weight: 400; font-size: 40px; color: var(--ink); text-shadow: none; letter-spacing: 0; }
   body.studio #hud .stats, body.studio #date .c, body.studio #legend { color: var(--ink-soft); letter-spacing: 0; }
-  body.studio #date .d { font-family: 'Instrument Serif', serif; font-weight: 400; color: var(--ink); text-shadow: none; }
-  body.studio .label { font-family: 'Instrument Serif', serif; font-size: 15px; text-transform: none; letter-spacing: 0; text-shadow: none; font-weight: 400; }
+  body.studio #date .d { font-family: 'Instrument Serif', var(--han) serif; font-weight: 400; color: var(--ink); text-shadow: none; }
+  body.studio .label { font-family: 'Instrument Serif', var(--han) serif; font-size: 15px; text-transform: none; letter-spacing: 0; text-shadow: none; font-weight: 400; }
   body.studio #bar { background: transparent; border: 0; border-top: 1px solid var(--ink-soft); border-radius: 0; backdrop-filter: none; }
   body.studio #bar button { color: var(--ink); border-color: var(--ink-soft); }
   body.studio #bar input { accent-color: var(--ink); }
@@ -208,7 +218,7 @@
   body.style-pixel .label.on { background: #f2c14e; }
   /* the share dialog: a pixel panel with the card's preview */
   #card-dialog { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(20, 18, 28, .45); padding: 16px;
-    font-family: var(--ui-font, 'Pixelify Sans', monospace); color: #14121c; }
+    font-family: var(--ui-font, 'Pixelify Sans', var(--han) monospace); color: #14121c; }
   #card-dialog .card-panel { background: #f2efe9; border: 3px solid #14121c; box-shadow: 6px 6px 0 #14121c; width: min(900px, 100%);
     max-height: calc(100vh - 32px); overflow: auto; padding: 14px 16px 16px; display: grid; gap: 12px; }
   #card-dialog .card-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--t); }
@@ -241,7 +251,7 @@
   /* the year in review, played over the city itself (story.js). --u: a unit of the panel's design, as many
      pixels as the window has room for */
   body.in-review > :not(canvas):not(#year-story) { visibility: hidden !important; }
-  #year-story { position: fixed; inset: 0; z-index: 50; font-family: 'Gitropolis Pixel', 'Pixelify Sans', monospace; font-synthesis: none; color: #14121c; touch-action: manipulation; user-select: none; -webkit-user-select: none; outline: none; }
+  #year-story { position: fixed; inset: 0; z-index: 50; font-family: 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; font-synthesis: none; color: #14121c; touch-action: manipulation; user-select: none; -webkit-user-select: none; outline: none; }
   #year-story button { all: unset; box-sizing: border-box; cursor: pointer; }
   #year-story button[hidden] { display: none; }
   #year-story button:focus-visible { outline: 3px solid #f2c14e; outline-offset: -3px; }
@@ -258,7 +268,7 @@
   #year-story .ys-in p { margin: 0; line-height: 1.24; overflow-wrap: anywhere; }
   #year-story .ys-head { font-size: calc(var(--u) * 18); font-weight: 600; }
   #year-story .ys-kick { font-size: calc(var(--u) * 20); color: #4a4458; padding-top: calc(var(--u) * 12); min-height: 1.24em; }
-  #year-story .ys-big { font-family: 'Pixelify Sans', monospace; font-weight: 600; letter-spacing: .01px; color: #c0413b; white-space: nowrap; line-height: 1.12 !important; min-height: 1.12em; }
+  #year-story .ys-big { font-family: 'Pixelify Sans', var(--han) monospace; font-weight: 600; letter-spacing: .01px; color: #c0413b; white-space: nowrap; line-height: 1.12 !important; min-height: 1.12em; }
   #year-story .ys-track { padding-top: calc(var(--u) * 12); }
   #year-story .ys-track[hidden] { display: none; }
   #year-story .ys-months { display: flex; gap: calc(var(--u) * 5); height: calc(var(--u) * 84); }
@@ -281,7 +291,7 @@
   #year-story .ys-next { position: absolute; z-index: 3; right: 10px; bottom: 64px; height: 44px; display: flex; font-size: var(--t); background: #f2efe9; border: 3px solid #14121c; opacity: 0; visibility: hidden; transform: translateY(12px); }
   #year-story .ys-next.on { opacity: 1; visibility: visible; transform: none; transition: opacity .3s, transform .3s cubic-bezier(.2, .9, .3, 1.3); }
   #year-story .ys-next label { display: flex; align-items: center; padding: 0 4px 0 12px; white-space: nowrap; font-weight: 600; }
-  #year-story .ys-next input { all: unset; box-sizing: border-box; flex: 1; width: 210px; min-width: 0; padding: 0 8px; font: 16px 'JetBrains Mono', monospace; letter-spacing: 0; user-select: text; -webkit-user-select: text; }
+  #year-story .ys-next input { all: unset; box-sizing: border-box; flex: 1; width: 210px; min-width: 0; padding: 0 8px; font: 16px 'JetBrains Mono', var(--han) monospace; letter-spacing: 0; user-select: text; -webkit-user-select: text; }
   #year-story .ys-next input::placeholder { color: #9c97a8; }
   #year-story .ys-next button { padding: 0 14px; background: #f2c14e; border-left: 3px solid #14121c; white-space: nowrap; }
   #year-story .ys-next button:hover { background: #ffd873; }
@@ -329,19 +339,19 @@
   }
   /* while the city is on its way: the pixel sky and nothing else (the controls arrive with the city) */
   body.waiting { background: #86bfd9; }
-  body.waiting #loading { color: #14121c; font-family: 'Gitropolis Pixel', 'Pixelify Sans', monospace; font-size: var(--t); text-align: center; padding: 0 16px; place-content: center; }
+  body.waiting #loading { color: #14121c; font-family: 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; font-size: var(--t); text-align: center; padding: 0 16px; place-content: center; }
   body.waiting #bar, body.waiting #legend, body.waiting #hud, body.waiting #date { visibility: hidden; }
   /* the hosted site's front door: shown when there's no city to draw */
-  #landing { position: fixed; inset: 0; display: none; place-items: center; background: #86bfd9; color: #14121c; font-family: 'Gitropolis Pixel', 'Pixelify Sans', monospace; z-index: 20; padding: 16px; }
+  #landing { position: fixed; inset: 0; display: none; place-items: center; background: #86bfd9; color: #14121c; font-family: 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; z-index: 20; padding: 16px; }
   #landing .box { max-width: 620px; width: 100%; }
   #landing h1 { font-size: 66px; font-weight: 400; margin: 0 0 6px; }
-  #landing p { font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.6; margin: 0 0 22px; }
+  #landing p { font-family: 'JetBrains Mono', var(--han) monospace; font-size: 14px; line-height: 1.6; margin: 0 0 22px; }
   #landing form { display: flex; gap: 8px; }
-  #landing input { flex: 1; min-width: 0; font: 16px 'JetBrains Mono', monospace; padding: 12px 14px; border: 3px solid #14121c; background: #f2efe9; color: #14121c; }
+  #landing input { flex: 1; min-width: 0; font: 16px 'JetBrains Mono', var(--han) monospace; padding: 12px 14px; border: 3px solid #14121c; background: #f2efe9; color: #14121c; }
   #landing #go-year { background: #f2efe9; }
   #landing button:hover, #landing #go-year:hover { background: #ffd873; }
-  #landing button { white-space: nowrap; font: var(--t) 'Gitropolis Pixel', 'Pixelify Sans', monospace; padding: 0 18px; border: 3px solid #14121c; background: #f2c14e; cursor: pointer; }
-  #landing .eg { margin-top: 18px; font: 13px 'JetBrains Mono', monospace; }
+  #landing button { white-space: nowrap; font: var(--t) 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; padding: 0 18px; border: 3px solid #14121c; background: #f2c14e; cursor: pointer; }
+  #landing .eg { margin-top: 18px; font: 13px 'JetBrains Mono', var(--han) monospace; }
   #landing .eg a { color: #14121c; margin-right: 12px; }
   #landing .eg + .eg { margin-top: 8px; }
   @media (max-width: 560px) { #landing h1 { font-size: 44px; } #landing form { flex-wrap: wrap; } #landing input { flex-basis: 100%; } #landing button { flex: 1; padding: 11px 0; } }
@@ -370,6 +380,7 @@
 <!-- every module the page imports, so they're all requested at once instead of one import level at a
      time (test/preload.mjs keeps this list in step with the code: node test/preload.mjs --print) -->
 <link rel="modulepreload" href="main.js">
+<link rel="modulepreload" href="words.js">
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
 <link rel="modulepreload" href="vendor/three/addons/controls/OrbitControls.js">
 <link rel="modulepreload" href="vendor/three/addons/postprocessing/EffectComposer.js">
@@ -436,42 +447,48 @@
 <link rel="modulepreload" href="png.js">
 </head>
 <body>
-<div id="loading">BUILDING CITY…</div>
+<div id="loading" data-zh="正在建城…">BUILDING CITY…</div>
 <div id="landing"><div class="box">
   <h1>gitropolis</h1>
-  <p>Your git repo as a pixel-art city. Swap <b>github.com</b> for this site in any repository's address, or type one here.</p>
-  <form id="go"><input id="repo" placeholder="owner/repo or a GitHub link" autocomplete="off" spellcheck="false" aria-label="GitHub repository"><button>Build</button><button id="go-year" title="Its year in review, played in the city">Year in review</button></form>
-  <div class="eg">try <a href="/pallets/flask">pallets/flask</a><a href="/vitejs/vite">vitejs/vite</a><a href="/redis/redis">redis/redis</a><a href="/getify/You-Dont-Know-JS">You-Dont-Know-JS</a></div>
-  <div class="eg">or watch a year <a href="/a327ex/SNKRX?year=2021">SNKRX, 2021</a><a href="/getify/You-Dont-Know-JS?year=2022">You-Dont-Know-JS, 2022</a></div>
+  <p data-zh="把你的 git 仓库变成一座像素城市。把任意仓库网址里的 &lt;b&gt;github.com&lt;/b&gt; 换成本站的域名，或者直接在这里输入。">Your git repo as a pixel-art city. Swap <b>github.com</b> for this site in any repository's address, or type one here.</p>
+  <form id="go"><input id="repo" placeholder="owner/repo or a GitHub link" data-zh-placeholder="owner/repo 或 GitHub 链接" autocomplete="off" spellcheck="false" aria-label="GitHub repository" data-zh-aria-label="GitHub 仓库"><button data-zh="建城">Build</button><button id="go-year" title="Its year in review, played in the city" data-zh-title="在城市里播放它的年度回顾">Year in review</button></form>
+  <div class="eg"><span data-zh="试试">try</span> <a href="/pallets/flask">pallets/flask</a><a href="/vitejs/vite">vitejs/vite</a><a href="/redis/redis">redis/redis</a><a href="/getify/You-Dont-Know-JS">You-Dont-Know-JS</a></div>
+  <div class="eg"><span data-zh="或者看一年">or watch a year</span> <a href="/a327ex/SNKRX?year=2021">SNKRX, 2021</a><a href="/getify/You-Dont-Know-JS?year=2022">You-Dont-Know-JS, 2022</a></div>
 </div></div>
 <div id="hud"><h1></h1><div class="stats"></div></div>
 <div id="date"><div class="d"></div><div class="c"></div></div>
 <div id="labels"></div>
 <div id="tip"></div>
-<div id="legend">height = lines of code · lit windows = recently edited<br>arcs = imports · red beacon = hot file · flash = commit</div>
+<div id="legend" data-zh="高度 = 代码行数 · 亮灯 = 最近改过&lt;br&gt;弧线 = 引用 · 红灯 = 常改的文件 · 闪光 = 提交">height = lines of code · lit windows = recently edited<br>arcs = imports · red beacon = hot file · flash = commit</div>
 <div id="bar">
-  <button id="play" title="Play / pause (space)" aria-label="Play or pause">❚❚</button>
-  <div id="track" title="The history: taller bars are busier stretches. Click or drag to jump (← → step, Home/End)" role="slider" aria-label="Timeline" tabindex="0">
+  <button id="play" title="Play / pause (space)" data-zh-title="播放 / 暂停（空格）" aria-label="Play or pause" data-zh-aria-label="播放或暂停">❚❚</button>
+  <div id="track" title="The history: taller bars are busier stretches. Click or drag to jump (← → step, Home/End)" data-zh-title="历史：柱子越高越忙。点击或拖动可以跳转（← → 步进，Home/End）" role="slider" aria-label="Timeline" data-zh-aria-label="时间轴" tabindex="0">
     <canvas id="spark"></canvas>
     <div id="years"></div>
   </div>
-  <button id="speed" title="Playback speed" aria-label="Playback speed">1×</button>
-  <button id="names" title="District names: show or hide (L)" aria-label="Show or hide district names" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><rect x="2" y="3" width="12" height="7" fill="none" stroke="currentColor" stroke-width="2"/><rect x="5" y="6" width="6" height="1" fill="currentColor"/><rect x="7" y="10" width="2" height="5" fill="currentColor"/><rect class="slash" x="1" y="7" width="14" height="2" fill="currentColor" transform="rotate(-45 8 8)"/></svg></button>
-  <button id="who" title="Who built what (B)" aria-label="Who built what" aria-expanded="false" aria-controls="builders" hidden><svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><rect x="5" y="1" width="6" height="3" fill="currentColor"/><rect x="3" y="4" width="10" height="1" fill="currentColor"/><rect x="6" y="5" width="4" height="3" fill="currentColor"/><rect x="4" y="10" width="8" height="5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+  <button id="speed" title="Playback speed" data-zh-title="播放速度" aria-label="Playback speed" data-zh-aria-label="播放速度">1×</button>
+  <button id="names" title="District names: show or hide (L)" data-zh-title="街区名字：显示或隐藏（L）" aria-label="Show or hide district names" data-zh-aria-label="显示或隐藏街区名字" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><rect x="2" y="3" width="12" height="7" fill="none" stroke="currentColor" stroke-width="2"/><rect x="5" y="6" width="6" height="1" fill="currentColor"/><rect x="7" y="10" width="2" height="5" fill="currentColor"/><rect class="slash" x="1" y="7" width="14" height="2" fill="currentColor" transform="rotate(-45 8 8)"/></svg></button>
+  <button id="who" title="Who built what (B)" data-zh-title="谁盖了什么（B）" aria-label="Who built what" data-zh-aria-label="谁盖了什么" aria-expanded="false" aria-controls="builders" hidden><svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><rect x="5" y="1" width="6" height="3" fill="currentColor"/><rect x="3" y="4" width="10" height="1" fill="currentColor"/><rect x="6" y="5" width="4" height="3" fill="currentColor"/><rect x="4" y="10" width="8" height="5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
 </div>
-<div id="builders" hidden role="region" aria-label="Who built what">
-  <div class="head"><button class="back" hidden title="Everyone (Esc)">‹ everyone</button><span class="title">who built what</span><button class="x" title="Close (B)" aria-label="Close">×</button></div>
+<div id="builders" hidden role="region" aria-label="Who built what" data-zh-aria-label="谁盖了什么">
+  <div class="head"><button class="back" hidden title="Everyone (Esc)" data-zh-title="所有人（Esc）" data-zh="‹ 所有人">‹ everyone</button><span class="title" data-zh="谁盖了什么">who built what</span><button class="x" title="Close (B)" data-zh-title="关闭（B）" aria-label="Close" data-zh-aria-label="关闭">×</button></div>
   <div class="body"></div>
-  <input id="who-find" placeholder="find someone" autocomplete="off" spellcheck="false" aria-label="Find someone">
+  <input id="who-find" placeholder="find someone" data-zh-placeholder="找人" autocomplete="off" spellcheck="false" aria-label="Find someone" data-zh-aria-label="找人">
 </div>
 <div id="note" role="status" aria-live="polite"></div>
 <div id="links">
-  <a id="gh-repo" target="_blank" rel="noopener" hidden>on GitHub ↗</a>
-  <button id="year" title="The year in review, played in the city" hidden></button>
-  <button id="share" title="Share this city: a card to post, or the link">share</button>
-  <a id="another" href="/" hidden>another repo</a>
+  <a id="gh-repo" target="_blank" rel="noopener" hidden data-zh="GitHub 仓库 ↗">on GitHub ↗</a>
+  <button id="year" title="The year in review, played in the city" data-zh-title="在城市里播放年度回顾" hidden></button>
+  <button id="share" title="Share this city: a card to post, or the link" data-zh-title="分享这座城市：一张图，或者链接" data-zh="分享">share</button>
+  <a id="another" href="/" hidden data-zh="换个仓库">another repo</a>
   <a id="gh-self" href="https://github.com/Fengzdadi/gitropolis" target="_blank" rel="noopener">★ gitropolis</a>
 </div>
+<script>
+  // in Chinese: what stands above has it beside its English
+  if (document.documentElement.lang !== 'en') for (const e of document.querySelectorAll('body *')) {
+    for (const { name, value } of [...e.attributes]) if (name === 'data-zh') e.innerHTML = value; else if (name.startsWith('data-zh-')) e.setAttribute(name.slice(8), value);
+  }
+</script>
 <script>
   // a page that can't even load its code (a syntax error, a missing file) still tells the CLI at once
   addEventListener('error', e => {
