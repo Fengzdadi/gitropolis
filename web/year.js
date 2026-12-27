@@ -40,12 +40,14 @@ export function yearOf(data, year) {
     busiest: y.top ? { path: y.top[0], commits: y.top[1] } : null,
     // (the deleted file it was, when it's that, went when: within the year, or since)
     fell: y.top && !data.files.some(f => f.p === y.top[0]) ? (data.gone || []).findLast(f => f.p === y.top[0])?.died ?? null : null,
+    // (since: when that file was added, when every commit was read)
+    since: y.top && !data.truncated ? all.find(f => f.p === y.top[0])?.born ?? null : null,
     day: y.day ? { t: y.day[0], commits: y.day[1] } : null,
-    began, from, to, days: Math.max(1, (Math.min(to, data.end) - Math.max(from, began)) / 86400),
+    going: to > data.end, began, from, to, days: Math.max(1, (Math.min(to, data.end) - Math.max(from, began)) / 86400),
   };
   const told = { ...v, ...verdict(v) }, traits = traitsOf(told, y, data);
   // (what sets it apart gives the year its name; what kind of year it was comes under it)
-  const facts = traits.filter(t => t.name).map(({ id, name, proof, zh }) => ({ id, name, proof, zh }));
+  const facts = traits.filter(t => t.name).map(({ id, name, proof, zh }) => ({ id, name, proof, zh: { name: zh.name, proof: zh.proof } }));
   return called({ ...told, traits: traits.filter(t => t.big).slice(0, 2), facts });
 }
 
@@ -65,17 +67,18 @@ export function called(v, given = null) {
 }
 // A year with nothing unusual about it (most of them) is still called something: it goes by its kind,
 // and by how much of that it was. The title and the numbers under it are the reason, so there's no proof.
+// (Names are what someone would say of it out loud, each its own way: not another "the town that ...")
 function plainName({ kind, commits, before, built, torn, worked }) {
   const old = Math.max(1, before);
   switch (kind) {
-    case 'founding': return ['the newest town on the map', '地图上的新小镇'];
-    case 'rebuilding': return ['the town that started over', '推倒重来的小镇'];
-    case 'demolition': return ['the town that made some room', '腾出地方的小镇'];
-    case 'boom': return built >= old ? ['the town that outgrew its map', '地图装不下的小镇'] : ['the town that kept growing', '越长越大的小镇'];
-    case 'building': return built / old >= 0.15 ? ['the town under the cranes', '塔吊下的小镇'] : ['the town with room for more', '还在添新楼的小镇'];
-    case 'renovation': return worked / old >= 0.55 ? ['the town in fresh paint', '刷了新漆的小镇'] : ['the town with its sleeves rolled up', '卷起袖子的小镇'];
-    case 'quiet': return commits <= 3 ? ['the town that left a light on', '还留着灯的小镇'] : ['the town at a stroll', '慢悠悠的小镇'];
-    default: return built + torn ? ['the town that kept the lights on', '灯一直亮着的小镇'] : ['the town that stayed just as it was', '还是老样子的小镇'];
+    case 'founding': return ['just broke ground', '刚开工'];
+    case 'rebuilding': return ['torn down, built again', '拆了重盖'];
+    case 'demolition': return ['more down than up', '拆的比盖的多'];
+    case 'boom': return built >= old ? ['off the edge of the map', '地图不够用了'] : ['growing fast', '越盖越多'];
+    case 'building': return built / old >= 0.15 ? ['cranes everywhere', '到处是塔吊'] : ['a few more doors', '又添了几栋'];
+    case 'renovation': return worked / old >= 0.55 ? ['more than half redone', '翻新了大半'] : ['old buildings, new paint', '旧楼新漆'];
+    case 'quiet': return commits <= 3 ? ['barely touched', '几乎没动'] : ['no rush', '不着急'];
+    default: return built + torn ? ['business as usual', '照常开工'] : ['same buildings as before', '还是那些楼'];
   }
 }
 // what it's called and why, in English or Chinese: { name, proof, title, reason }
@@ -89,54 +92,56 @@ export function inShort(v, lang) {
 
 // What this repo's year had that most don't, the most unusual first. Each: how unusual (1: worth a
 // mention; under that it's left out), the page it's told on (kicker, big, lines, and what to light: files, a person's
-// buildings (who), those worked on in a span; none when another page has it already), and the name it gives the town, with the number that earns it. All of them are counts
+// buildings (who), those worked on in a span; none when another page has it already), and the name it gives the town, with the number that earns it.
+// And all of that in Chinese: name, proof, kicker, big (null: the same) and the lines. All of them are counts
 // from the scan (its habitsOf); a year read in part has no first commit, and one too short has no habits.
 function traitsOf(v, y, data) {
-  const all = [], n = x => x.toLocaleString('en'), add = (score, id, page, name, proof, [zhName, zhProof]) => { if (score >= 1) all.push({ id, score, ...page, name, proof, zh: { name: zhName, proof: zhProof } }); };
+  const all = [], n = x => x.toLocaleString('en'), add = (score, id, page, name, proof, [zhName, zhProof, kicker, big, ...lines]) => { if (score >= 1) all.push({ id, score, ...page, name, proof, zh: { name: zhName, proof: zhProof, ...(kicker && { kicker, big: big ?? page.big, lines }) } }); };
   const [night = 0, weekend = 0, known = 0] = y.clock ?? [], sure = known >= 30 && known >= v.commits * 0.8;
   if (sure && night / known >= 0.2) add(night / known / 0.2, 'night', { share: night / known, kicker: 'after midnight', big: pct(night / known), lines: ['of the commits came between midnight and six,', "by the builders' own clocks."] },
-    night / known >= 0.4 ? 'the night shift' : 'the town that stays up late', `${pct(night / known)} of commits came after midnight`, [night / known >= 0.4 ? '夜班工地' : '爱熬夜的小镇', `${pct(night / known)} 的提交在半夜`]);
-  if (sure) add(weekend / known / 0.4, 'weekend', { kicker: 'weekend work', big: pct(weekend / known), lines: ['of the commits were made on a Saturday or a Sunday.'] }, 'the weekend town', `${pct(weekend / known)} of commits came at the weekend`, ['周末小镇', `${pct(weekend / known)} 的提交在周末`]);
-  if (y.run) { const [t, d] = y.run; add(d / 21, 'run', { kicker: 'without a day off', big: `${d} days`, lines: ['in a row with a commit.', `${dayOf(t)} to ${dayOf(t + (d - 1) * 86400)}.`], span: [t, t + d * 86400] },
-    d >= 100 ? 'the city that never sleeps' : d >= 30 ? 'the town that never stopped' : 'the town on a roll', `${d} days in a row with a commit`, [d >= 100 ? '从不停工的城市' : d >= 30 ? '停不下来的小镇' : '越干越起劲的小镇', `连续 ${d} 天有提交`]); }
-  if (y.gap && v.commits >= 6) { const [t, d] = y.gap; add(d / 45, 'gap', { kicker: 'the long quiet', big: `${d} days`, lines: ['without a single commit.', `Then, on ${dayOf(t + d * 86400)}, somebody came back.`] },
-    d >= 90 ? 'the town that fell asleep' : 'the town that took a break', `${d} days went by without a commit`, [d >= 90 ? '睡着了的小镇' : '歇了一阵的小镇', `整整 ${d} 天没有一次提交`]); }
-  if (y.pair?.[2] >= 8) { const [a, b, k] = y.pair; add(Math.max(k / v.commits / 0.15, k / 60), 'pair', { kicker: 'inseparable', big: `${n(k)} times`, lines: [`${fileName(a)} and ${fileName(b)} changed together.`, 'Where one goes, the other follows.'], files: [a, b] },
-    'the town of inseparables', `${fileName(a)} and ${fileName(b)} changed together ${n(k)} times`, ['形影不离的小镇', `${fileName(a)} 和 ${fileName(b)} 一起改了 ${n(k)} 次`]); }
+    night / known >= 0.4 ? 'the night shift' : 'up past midnight', `${pct(night / known)} of commits came after midnight`, [night / known >= 0.4 ? '夜班工地' : '半夜还在改', `${pct(night / known)} 的提交在半夜`, '后半夜', null, '的提交在凌晨 0 点到 6 点之间，', '按每个人当地的时间算。']);
+  if (sure) add(weekend / known / 0.4, 'weekend', { kicker: 'weekends', big: pct(weekend / known), lines: ['of the commits were made on a Saturday or a Sunday.'] }, 'open on weekends', `${pct(weekend / known)} of commits came at the weekend`, ['周末照常营业', `${pct(weekend / known)} 的提交在周末`, '周末', null, '的提交是在周六、周日做的。']);
+  if (y.run) { const [t, d] = y.run; add(d / 21, 'run', { kicker: 'the longest streak', big: `${d} days`, lines: ['in a row with a commit,', `${dayOf(t)} to ${dayOf(t + (d - 1) * 86400)}.`], span: [t, t + d * 86400] },
+    d >= 100 ? 'a hundred days straight' : d >= 30 ? 'a month without a miss' : 'three weeks straight', `${d} days in a row with a commit`, [d >= 100 ? '百日连更' : d >= 30 ? '一个月没断更' : '三周没断更', `连续 ${d} 天有提交`, '最长的连更', `${d} 天`, '每天都有提交，', `从 ${dayOf(t, 'zh')}到 ${dayOf(t + (d - 1) * 86400, 'zh')}。`]); }
+  if (y.gap && v.commits >= 6) { const [t, d] = y.gap; add(d / 45, 'gap', { kicker: 'the longest gap', big: `${d} days`, lines: [`No commits after ${dayOf(t - 86400)}.`, `The next one came on ${dayOf(t + d * 86400)}.`] },
+    d >= 90 ? 'closed for the season' : 'back after a break', `${d} days went by without a commit`, [d >= 90 ? '停工一季' : '停工又复工', `有 ${d} 天没人提交`, '最长的空档', `${d} 天`, `${dayOf(t - 86400, 'zh')}之后没有提交，`, `下一次是 ${dayOf(t + d * 86400, 'zh')}。`]); }
+  if (y.pair?.[2] >= 8) { const [a, b, k] = y.pair; add(Math.max(k / v.commits / 0.15, k / 60), 'pair', { kicker: 'changed together', big: `${n(k)} times`, lines: [`${fileName(a)} and ${fileName(b)}, in the same commit.`], files: [a, b] },
+    'change one, get one free', `${fileName(a)} and ${fileName(b)} changed together ${n(k)} times`, ['改一送一', `${fileName(a)} 和 ${fileName(b)} 一起改了 ${n(k)} 次`, '总是一起改', `${n(k)} 次`, `${fileName(a)} 和 ${fileName(b)} 出现在同一次提交里。`]); }
   const once = v.folk.filter(p => p.n === 1).length;
-  if (v.people >= 10 && !data.truncated) add(once / v.people / 0.75, 'once', { kicker: 'just passing through', big: `${n(once)} people`, lines: [v.to > data.end ? 'have made one commit so far.' : 'made one commit, and only ever that one.', `That's ${pct(once / v.people)} of everyone who came.`] },
-    'the town of passers-by', `${n(once)} of its ${n(v.people)} people made one commit and moved on`, ['过客之城', `${n(v.people)} 人里有 ${n(once)} 人只提交过一次`]);
-  if (y.by && v.people >= 4) { const [who, k] = y.by; add(k / v.commits / 0.7, 'solo', { kicker: 'one pair of hands', big: pct(k / v.commits), lines: [`of the commits were one person's work,`, `in a town of ${n(v.people)}.`], who },
-    'the one-builder town', `one person made ${pct(k / v.commits)} of the commits`, ['一个人撑起的小镇', `一个人完成了 ${pct(k / v.commits)} 的提交`]); }
+  if (v.people >= 10 && !data.truncated) add(once / v.people / 0.75, 'once', { kicker: v.to > data.end ? 'one commit so far' : 'one commit each', big: `${n(once)} people`, lines: [`out of the ${n(v.people)} who came that year.`] },
+    'one and done', `${n(once)} of its ${n(v.people)} people have made a single commit`, ['提完就走', `${n(v.people)} 人里有 ${n(once)} 人只提交过一次`, v.to > data.end ? '到现在只提交过一次' : '只提交过一次', `${n(once)} 人`, `这一年一共来了 ${n(v.people)} 人。`]);
+  if (y.by && v.people >= 4) { const [who, k] = y.by; add(k / v.commits / 0.7, 'solo', { kicker: 'one person', big: pct(k / v.commits), lines: [`of the commits: ${n(k)} of ${n(v.commits)}.`, `${n(v.people - 1)} others made at least one.`], who },
+    'a one-person show', `one person made ${pct(k / v.commits)} of the commits`, ['一个人的工地', `一个人完成了 ${pct(k / v.commits)} 的提交`, '同一个人', null, `的提交，${n(v.commits)} 次里的 ${n(k)} 次。`, `另外还有 ${n(v.people - 1)} 人提交过。`]); }
   const [fixes = 0, undone = 0, typos = 0, terse = 0] = y.words ?? [];
-  if (typos >= 8) add(Math.max(typos / v.commits / 0.06, typos / 40), 'typo', { kicker: 'spelling matters', big: `${n(typos)} typos`, lines: ['had a commit of their own to fix them.'] }, 'the town of careful spellers', `${n(typos)} commits to fix a typo`, ['字斟句酌的小镇', `${n(typos)} 次提交专门改错别字`]);
-  if (undone >= 4) add(Math.max(undone / v.commits / 0.03, undone / 30), 'undone', { kicker: 'on second thoughts', big: `${n(undone)} times`, lines: ['somebody took a commit back.'] }, 'the town of second thoughts', `${n(undone)} commits were taken back`, ['爱反悔的小镇', `${n(undone)} 次提交被撤回`]);
-  if (v.commits >= 20) add(fixes / v.commits / 0.4, 'fixes', { kicker: 'under repair', big: pct(fixes / v.commits), lines: ['of the commits say they fix something.', "Mind the ladders."] }, 'the town of menders', `${pct(fixes / v.commits)} of commits say they fix something`, ['修修补补的小镇', `${pct(fixes / v.commits)} 的提交在修东西`]);
-  if (v.commits >= 20) add(terse / v.commits / 0.4, 'terse', { kicker: 'few words', big: pct(terse / v.commits), lines: ['of the commits were described in a word or two.'] }, 'the town of few words', `${pct(terse / v.commits)} of commits said it in a word or two`, ['惜字如金的小镇', `${pct(terse / v.commits)} 的提交说明只有一两个词`]);
+  if (typos >= 8) add(Math.max(typos / v.commits / 0.06, typos / 40), 'typo', { kicker: 'typos', big: `${n(typos)} commits`, lines: ['were made to fix a typo.'] }, 'the spelling police', `${n(typos)} commits to fix a typo`, ['专抓错别字', `${n(typos)} 次提交专门改错别字`, '错别字', `${n(typos)} 次提交`, '是来改错别字的。']);
+  if (undone >= 4) add(Math.max(undone / v.commits / 0.03, undone / 30), 'undone', { kicker: 'taken back', big: `${n(undone)} commits`, lines: ['undid an earlier one.'] }, 'undo, undo, undo', `${n(undone)} commits undid an earlier one`, ['撤回又撤回', `${n(undone)} 次提交是在撤回之前的改动`, '撤回', `${n(undone)} 次提交`, '是在撤回之前的改动。']);
+  if (v.commits >= 20) add(fixes / v.commits / 0.4, 'fixes', { kicker: 'fixes', big: pct(fixes / v.commits), lines: ['of the commits say they fix something.'] }, 'under repair', `${pct(fixes / v.commits)} of commits say they fix something`, ['修修补补', `${pct(fixes / v.commits)} 的提交在修东西`, '修复', null, '的提交说明写着在修东西。']);
+  if (v.commits >= 20) add(terse / v.commits / 0.4, 'terse', { kicker: 'commit messages', big: pct(terse / v.commits), lines: ['are a word or two long.'] }, 'enough said', `${pct(terse / v.commits)} of commits said it in a word or two`, ['长话短说', `${pct(terse / v.commits)} 的提交说明只有一两个词`, '提交说明', null, '只有一两个词。']);
   // (all round the clock takes people all round the world: one with a script, or no sleep, isn't it)
   const [hours = 0, hush = 0, timed = 0] = y.round ?? [];
-  if (hours === 24 && timed >= 200 && v.people >= 10) add(hush / timed / 0.12, 'round', { share: hush / timed, kicker: 'round the clock', big: '24 hours', lines: ['Not one of them without a commit.', `Even the six quietest had ${pct(hush / timed)} of the work.`] }, 'the town where the sun never sets', 'commits in every hour of the day', ['日不落之城', '一天 24 小时，每个钟点都有提交']);
-  if (sure && y.week) { const top = Math.max(...y.week), d = y.week.indexOf(top), day = DAYS[d];
-    if (d % 6) add(top / known / 0.3, 'weekday', { kicker: `every ${day}`, big: pct(top / known), lines: [`of the commits were made on a ${day}.`] }, d === 5 ? 'the town that shipped on Fridays' : `the ${day} town`, `${pct(top / known)} of commits came on a ${day}`, [d === 5 ? '周五交活的小镇' : `周${'日一二三四五六'[d]}小镇`, `${pct(top / known)} 的提交在周${'日一二三四五六'[d]}`]); }
-  if (y.eve?.[0] && y.eve[1] && y.eve[0] + y.eve[1] >= 4) { const k = y.eve[0] + y.eve[1]; add(k / v.commits * 365 / 2 / 1.2, 'eve', { kicker: 'no holiday', big: many(k, 'commit'), lines: ["on New Year's Day and New Year's Eve.", 'Somebody was at work on both.'] }, 'the town that worked through New Year', `${many(k, 'commit')} on New Year's Day and New Year's Eve`, ['跨年也不歇的小镇', `元旦和跨年夜共有 ${n(k)} 次提交`]); }
-  if (y.moved >= 10) add(y.moved / v.before / 0.4, 'moved', { kicker: 'moving day', big: many(y.moved, 'file'), lines: ['were given a new address.', `That's ${pct(y.moved / v.before)} of the city there was.`] }, 'the town that moved house', `${n(y.moved)} of ${n(v.before)} files went to another folder`, ['搬了家的小镇', `${n(v.before)} 个文件里有 ${n(y.moved)} 个换了文件夹`]);
+  if (hours === 24 && timed >= 200 && v.people >= 10) add(hush / timed / 0.12, 'round', { share: hush / timed, kicker: 'round the clock', big: '24 hours', lines: ['There were commits in every one of them.', `The six quietest had ${pct(hush / timed)} of the year's.`] }, 'somebody is always up', 'commits in every hour of the day', ['总有人醒着', '一天 24 小时，每个钟点都有提交', '一天之内', '24 小时', '每个钟点都有提交。', `最少的六个小时也占了 ${pct(hush / timed)}。`]);
+  if (sure && y.week) { const top = Math.max(...y.week), d = y.week.indexOf(top), day = DAYS[d], zhDay = `周${WEEK[d]}`;
+    if (d % 6) add(top / known / 0.3, 'weekday', { kicker: `${day}s`, big: pct(top / known), lines: [`of the commits were made on a ${day}.`] }, d === 5 ? 'pushed on a Friday' : `see you ${day}`, `${pct(top / known)} of commits came on a ${day}`, [d === 5 ? '周五还敢提交' : `${zhDay}见`, `${pct(top / known)} 的提交在${zhDay}`, zhDay, null, `的提交都在${zhDay}。`]); }
+  if (y.eve?.[0] && y.eve[1] && y.eve[0] + y.eve[1] >= 4) { const [first, last] = y.eve, k = first + last; add(k / v.commits * 365 / 2 / 1.2, 'eve', { kicker: 'New Year', big: many(k, 'commit'), lines: [`${n(first)} on New Year's Day,`, `${n(last)} on New Year's Eve.`] }, 'worked through New Year', `${many(k, 'commit')} on New Year's Day and New Year's Eve`, ['跨年也在写', `元旦和跨年夜共有 ${n(k)} 次提交`, '跨年', `${n(k)} 次提交`, `元旦 ${n(first)} 次，`, `跨年夜 ${n(last)} 次。`]); }
+  if (y.moved >= 10) add(y.moved / v.before / 0.4, 'moved', { kicker: 'moved house', big: many(y.moved, 'file'), lines: ['went to another folder,', `out of ${n(v.before)} there at New Year.`] }, 'moving day', `${n(y.moved)} of ${n(v.before)} files went to another folder`, ['大搬家', `${n(v.before)} 个文件里有 ${n(y.moved)} 个换了文件夹`, '搬家', `${n(y.moved)} 个文件`, '换了文件夹。', `年初一共有 ${n(v.before)} 个。`]);
   // next to its own other years (when all of them were read)
   const past = data.truncated ? [] : yearsOf(data).filter(x => x < v.year), best = past.reduce((m, x) => data.years[x].n > (data.years[m]?.n ?? 0) ? x : m, 0);
   const before = data.years[v.year - 1]?.n ?? 0;
-  if (past.length >= 2 && v.commits >= 30 && before <= 60 && v.commits >= before * 3) add(Math.min(4, v.commits / Math.max(1, before) / 2), 'awake', { kicker: 'back to life', big: many(v.commits, 'commit'), lines: [before ? `after only ${n(before)} the year before.` : 'after a year without a single one.'] },
-    'the town that woke up', `${many(v.commits, 'commit')}, after ${before ? `only ${n(before)}` : 'none'} the year before`, ['醒过来的小镇', `${n(v.commits)} 次提交，前一年${before ? `只有 ${n(before)} 次` : '一次也没有'}`]);
-  else if (past.length >= 2 && v.commits >= 30 && v.commits > data.years[best].n) add(1.5 * v.commits / data.years[best].n, 'record', { kicker: 'a new record', big: many(v.commits, 'commit'), lines: ['More than in any year before.', `The one to beat was ${best}, with ${n(data.years[best].n)}.`] },
-    'the town at its busiest', `more commits than in any year before`, ['忙到破纪录的小镇', '提交比以往任何一年都多']);
+  if (past.length >= 2 && v.commits >= 30 && before <= 60 && v.commits >= before * 3) add(Math.min(4, v.commits / Math.max(1, before) / 2), 'awake', { kicker: 'back at work', big: many(v.commits, 'commit'), lines: [before ? `The year before had ${n(before)}.` : 'The year before had none.'] },
+    'back in business', `${many(v.commits, 'commit')}, after ${before ? `only ${n(before)}` : 'none'} the year before`, ['重新开工', `${n(v.commits)} 次提交，前一年${before ? `只有 ${n(before)} 次` : '一次也没有'}`, '又动起来了', `${n(v.commits)} 次提交`, `前一年${before ? `只有 ${n(before)} 次` : '一次也没有'}。`]);
+  else if (past.length >= 2 && v.commits >= 30 && v.commits > data.years[best].n) add(1.5 * v.commits / data.years[best].n, 'record', { kicker: 'the most in a year', big: many(v.commits, 'commit'), lines: [`The most until then: ${n(data.years[best].n)}, in ${best}.`] },
+    'busiest year yet', `more commits than in any year before`, ['历年最忙', '提交比以往任何一年都多', '历年最多', `${n(v.commits)} 次提交`, `之前最多的是 ${best} 年，${n(data.years[best].n)} 次。`]);
   // (these two have pages of their own)
-  if (v.busiest && v.commits >= 20) add(v.busiest.commits / v.commits / 0.35, 'file', null, `the town that ${fileName(v.busiest.path)} built`, `${n(v.busiest.commits)} of its ${n(v.commits)} commits touched ${fileName(v.busiest.path)}`, [`${fileName(v.busiest.path)} 撑起的小镇`, `${n(v.commits)} 次提交里有 ${n(v.busiest.commits)} 次动了 ${fileName(v.busiest.path)}`]);
+  if (v.busiest && v.commits >= 20) add(v.busiest.commits / v.commits / 0.35, 'file', null, `back in ${fileName(v.busiest.path)} again`, `${n(v.busiest.commits)} of its ${n(v.commits)} commits touched ${fileName(v.busiest.path)}`, [`又在改 ${fileName(v.busiest.path)}`, `${n(v.commits)} 次提交里有 ${n(v.busiest.commits)} 次动了 ${fileName(v.busiest.path)}`]);
   const most = Math.max(...v.months), month = v.months.indexOf(most);
-  if (v.commits >= 20) add(most / v.commits / 0.5, 'month', null, `the town that lived for ${MONTHS[month]}`, `${pct(most / v.commits)} of the year's commits came in ${MONTHS[month]}`, [`为 ${month + 1} 月而活的小镇`, `全年 ${pct(most / v.commits)} 的提交都在 ${month + 1} 月`]);
+  if (v.commits >= 20) add(most / v.commits / 0.5, 'month', null, `mostly ${MONTHS[month]}`, `${pct(most / v.commits)} of the year's commits came in ${MONTHS[month]}`, [`大半在 ${month + 1} 月`, `全年 ${pct(most / v.commits)} 的提交都在 ${month + 1} 月`]);
   all.sort((a, b) => b.score - a.score);
   // and how it began and ended, in its own words, when there's room for it
   const [first, last] = (y.said ?? []).map(s => s.replace(/\s*\(#\d+\)$/, ''));
   const quote = [first, last].findIndex(s => s && s.length <= 28);
-  if (quote >= 0 && first !== last && !v.part && v.commits >= 5) all.push({ id: 'said', score: 0, kicker: quote ? 'last words' : 'first words', big: `“${[first, last][quote]}”`,
-    lines: [`was the year's ${quote ? `last commit${v.to > data.end ? ' so far' : ''}` : 'first commit'}.`, `The ${quote ? 'first' : `last${v.to > data.end ? ' so far' : ''}`}: “${clip([last, first][quote], 60)}”`] });
+  if (quote >= 0 && first !== last && !v.part && v.commits >= 5) all.push({ id: 'said', score: 0, kicker: quote ? `the last commit${v.to > data.end ? ' so far' : ''}` : 'the first commit', big: `“${[first, last][quote]}”`,
+    zh: { kicker: quote ? `${v.to > data.end ? '目前' : ''}最后一次提交` : '第一次提交', big: `“${[first, last][quote]}”`, lines: [`${quote ? '第一次' : `${v.to > data.end ? '目前' : ''}最后一次`}是：“${clip([last, first][quote], 60)}”`] },
+    lines: [`The ${quote ? 'first' : `last${v.to > data.end ? ' so far' : ''}`}: “${clip([last, first][quote], 60)}”`] });
   return all;
 }
 const clip = (s, n) => s.length <= n ? s : `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…`;
@@ -144,20 +149,20 @@ const clip = (s, n) => s.length <= n ? s : `${s.slice(0, n - 1).replace(/\s+\S*$
 // what kind of year it was, and the numbers that say so: the first of these that fits
 function verdict({ commits, before, built, torn, worked, founded, standing }) {
   const n = x => x.toLocaleString('en'), old = Math.max(1, before), up = built / old, down = torn / old, redone = worked / old;
-  if (founded) return { kind: 'founding', title: 'the founding year', reason: `from an empty lot to ${many(standing, 'building')}`, zh: { title: '建城之年', reason: `从一片空地到 ${n(standing)} 栋楼` } };
-  if (built >= 5 && torn >= 5 && up >= 0.25 && down >= 0.25) return { kind: 'rebuilding', title: 'a year of rebuilding', reason: `${many(torn, 'building')} came down and ${built.toLocaleString('en')} went up`, zh: { title: '重建之年', reason: `拆了 ${n(torn)} 栋，盖了 ${n(built)} 栋` } };
-  if (torn >= 5 && down >= 0.1 && torn >= built * 1.5) return { kind: 'demolition', title: 'a year of clearing out', reason: `${many(torn, 'building')} came down, ${built ? `only ${built.toLocaleString('en')}` : 'none'} went up`, zh: { title: '清理之年', reason: `拆了 ${n(torn)} 栋，${built ? `只盖了 ${n(built)} 栋` : '一栋也没盖'}` } };
-  if (built >= 5 && up >= 0.25) return { kind: 'boom', title: 'a boom year', reason: `${many(built, 'new building')} in a city of ${before.toLocaleString('en')}`, zh: { title: '繁荣之年', reason: `原有 ${n(before)} 栋，新盖了 ${n(built)} 栋` } };
-  if (commits <= 12) return { kind: 'quiet', title: 'a quiet year', reason: `only ${many(commits, 'commit')}`, zh: { title: '安静之年', reason: `只有 ${n(commits)} 次提交` } };
-  if (built >= 5 && up >= 0.08 && built > torn) return { kind: 'building', title: 'a year of building', reason: `${many(built, 'new building')} in a city of ${before.toLocaleString('en')}`, zh: { title: '建设之年', reason: `原有 ${n(before)} 栋，新盖了 ${n(built)} 栋` } };
-  if (worked >= 5 && redone >= 0.3) return { kind: 'renovation', title: 'a year of renovation', reason: `work on ${pct(redone)} of the buildings already there`, zh: { title: '翻新之年', reason: `翻修了 ${pct(redone)} 的老楼` } };
-  return { kind: 'steady', title: 'a steady year', reason: worked ? `work on ${worked.toLocaleString('en')} of the ${many(before, 'building')} already there` : `${many(commits, 'commit')}, and the city kept its shape`,
-    zh: { title: '平稳之年', reason: worked ? `${n(before)} 栋老楼里翻修了 ${n(worked)} 栋` : `${n(commits)} 次提交，城市没变样` } };
+  if (founded) return { kind: 'founding', title: 'the first year', reason: `from an empty lot to ${many(standing, 'building')}`, zh: { title: '建城第一年', reason: `从一片空地到 ${n(standing)} 栋楼` } };
+  if (built >= 5 && torn >= 5 && up >= 0.25 && down >= 0.25) return { kind: 'rebuilding', title: 'a year of rebuilding', reason: `${many(torn, 'building')} came down and ${built.toLocaleString('en')} went up`, zh: { title: '大拆大建', reason: `拆了 ${n(torn)} 栋，盖了 ${n(built)} 栋` } };
+  if (torn >= 5 && down >= 0.1 && torn >= built * 1.5) return { kind: 'demolition', title: 'a year of clearing out', reason: `${many(torn, 'building')} came down, ${built ? `only ${built.toLocaleString('en')}` : 'none'} went up`, zh: { title: '拆多盖少', reason: `拆了 ${n(torn)} 栋，${built ? `只盖了 ${n(built)} 栋` : '一栋也没盖'}` } };
+  if (built >= 5 && up >= 0.25) return { kind: 'boom', title: 'a boom year', reason: `${many(built, 'new building')} in a city of ${before.toLocaleString('en')}`, zh: { title: '大扩建', reason: `原有 ${n(before)} 栋，新盖了 ${n(built)} 栋` } };
+  if (commits <= 12) return { kind: 'quiet', title: 'a quiet year', reason: `only ${many(commits, 'commit')}`, zh: { title: '安静的一年', reason: `只有 ${n(commits)} 次提交` } };
+  if (built >= 5 && up >= 0.08 && built > torn) return { kind: 'building', title: 'a year of building', reason: `${many(built, 'new building')} in a city of ${before.toLocaleString('en')}`, zh: { title: '接着盖楼', reason: `原有 ${n(before)} 栋，新盖了 ${n(built)} 栋` } };
+  if (worked >= 5 && redone >= 0.3) return { kind: 'renovation', title: 'a year of renovation', reason: `work on ${pct(redone)} of the buildings already there`, zh: { title: '翻新旧楼', reason: `原有的楼改了 ${pct(redone)}` } };
+  return { kind: 'steady', title: 'a steady year', reason: worked ? `work on ${worked.toLocaleString('en')} of the ${many(before, 'building')} already there` : built + torn ? [built && `${many(built, 'building')} went up`, torn && `${many(torn, 'building')} came down`].filter(Boolean).join(', ') : 'nothing went up or came down',
+    zh: { title: '小修小补', reason: worked ? `原有 ${n(before)} 栋，改了 ${n(worked)} 栋` : built + torn ? [built && `盖了 ${n(built)} 栋`, torn && `拆了 ${n(torn)} 栋`].filter(Boolean).join('，') : '没盖也没拆' } };
 }
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const WEEK = '日一二三四五六', DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const dayOf = t => { const d = new Date(t * 1000); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+const dayOf = (t, lang) => { const d = new Date(t * 1000), day = d.getUTCDate(), m = d.getUTCMonth(); return lang === 'zh' ? `${m + 1} 月 ${day} 日` : `${day} ${MONTHS[m]}`; };
 // a file by its own name, with its folder when the name alone says nothing (index.js, mod.rs, tests.py)
 export function fileName(path) {
   const parts = path.split('/');
@@ -166,29 +171,40 @@ export function fileName(path) {
 
 // The year told a page at a time, each with one thing to say, and what kind of year it was kept for the
 // last. A page with nothing to say is left out: a year of three commits has no busiest day. What's a
-// number is so; what isn't is only a manner of speaking.
+// number is so, and each line under it has another count, date or name of this repo's own: a line that
+// would do for any repo says nothing, so there's none.
 // They're in the order things happened, so the telling runs through the year once: the building worked on
 // most is looked at when the year is over (or, if it came down before the busiest day, before that).
-// v: yearOf's. A page: { id, kicker, big, lines }, and the last, { id: 'verdict' }, is the year's card.
+// v: yearOf's. A page: { id, kicker, big, lines, zh: { kicker, big, lines } }, and the last, { id: 'verdict' },
+// is the year's card.
 export function pagesOf(v, repo) {
   const pages = [], n = x => x.toLocaleString('en');
+  // (what became of those there at New Year when many have gone since, else how many there were by its end)
+  const lost = v.before - v.left, gone = v.left < v.before * 0.7;
   pages.push({ id: 'opening', kicker: `1 January ${v.year}`,
-    ...(v.before ? { big: many(v.before, 'building'), lines: [`This was ${repo} as the year began.`, v.left < v.before * 0.7 ? `${v.left ? `Only ${n(v.left)}` : 'None'} of them still stand${v.left === 1 ? 's' : ''} today.` : v.kind === 'quiet' ? 'Not a lot was about to happen.' : 'Then the builders came back.'] }
-      : { big: 'an empty lot', lines: v.founded ? ['Nothing here but bare ground.', `On ${dayOf(v.began)}, somebody broke ground.`] : ['Nothing was standing here.'] }) });
+    zh: { kicker: `${v.year} 年 1 月 1 日`,
+      ...(v.before ? { big: `${n(v.before)} 栋楼`, lines: [`${repo} 年初的样子。`, gone ? v.left ? `其中 ${n(lost)} 栋现在已经拆了。` : '现在全拆了。' : v.standing !== v.before ? `${v.going ? '现在' : '到年底'}是 ${n(v.standing)} 栋。` : v.built ? `盖了 ${n(v.built)} 栋，拆了 ${n(v.torn)} 栋。` : `${v.going ? '到现在' : '到年底'}还是这些。`] }
+        : { big: '一片空地', lines: v.founded ? [`${repo} 还不存在。`, `第一次提交在 ${dayOf(v.began, 'zh')}。`] : ['这里一栋楼也没有。'] }) },
+    ...(v.before ? { big: many(v.before, 'building'), lines: [`${repo} at New Year.`, gone ? v.left ? `${n(lost)} of them ${lost === 1 ? 'has' : 'have'} been torn down since.` : 'All of them have been torn down since.' : v.standing !== v.before ? `${n(v.standing)} ${v.going ? 'now' : 'by the end of the year'}.` : v.built ? `${n(v.built)} went up and ${n(v.torn)} came down.` : `${v.going ? 'So far, the same ones.' : 'The same ones stood at the end of it.'}`] }
+      : { big: 'an empty lot', lines: v.founded ? [`There was no ${repo} yet.`, `Its first commit came on ${dayOf(v.began)}.`] : ['Nothing was standing here.'] }) });
   if (v.busiest?.commits >= 2) {
-    const c = v.busiest.commits;
-    pages.push({ id: 'top', kicker: 'building of the year', big: fileName(v.busiest.path), lines: [`Worked on in ${many(c, 'commit')}.`,
-      v.fell ? (v.fell < v.to ? 'And then it was torn down.' : 'It has since been torn down.')
-        : c > 53 ? 'More than one a week. The scaffolding never came down.'
-        : c >= 12 ? "The neighbours have stopped asking when it'll be finished."
-        : c >= 4 ? 'The builders kept coming back for one more thing.'
-        : 'A light touch, and still the talk of the town.'] });
+    // when it was torn down, or how often it was worked on, or how long it has been there
+    const c = v.busiest.commits, every = Math.round(v.days / c), born = v.since && yearAt(v.since), fell = v.fell && yearAt(v.fell);
+    const more = v.fell ? fell === v.year ? [`Torn down on ${dayOf(v.fell)}.`, `${dayOf(v.fell, 'zh')}拆掉了。`] : [`Torn down in ${fell}.`, `${fell} 年拆掉了。`]
+      : c >= 12 && every <= 30 && !v.part ? every <= 1 ? ['About once a day.', '平均每天一次。'] : [`About once every ${every} days.`, `平均 ${every} 天一次。`]
+      : born && !v.founded ? born === v.year ? ['Built that year.', '这一年新盖的。'] : [`Built in ${born}.`, `${born} 年盖的。`] : null;
+    pages.push({ id: 'top', kicker: 'most worked on', big: fileName(v.busiest.path),
+      zh: { kicker: '改得最多', big: fileName(v.busiest.path), lines: [`${n(v.commits)} 次提交里有 ${n(c)} 次改了它。`, ...(more ? [more[1]] : [])] },
+      lines: [`Changed in ${n(c)} of the ${many(v.commits, 'commit')}.`, ...(more ? [more[0]] : [])] });
   }
   if (v.day?.commits >= 3) {
-    const share = v.day.commits / v.commits, times = Math.round(v.day.commits / (v.commits / v.days)), wd = new Date(v.day.t * 1000).getUTCDay();
-    pages.push({ id: 'day', kicker: 'the busiest day', big: dayOf(v.day.t), lines: [`${n(v.day.commits)} commits, all in one day.`,
-      ...(share >= 0.1 && share < 1 ? [`That's ${pct(share)} of the whole year.`] : times >= 2 && share < 1 ? [`${n(times)} times an ordinary day.`] : []),
-      ...(wd === 0 || wd === 6 ? [`On a ${wd ? 'Saturday' : 'Sunday'}, too.`] : [])] });
+    // (next to the whole year when it was much of it, else to how often there was one)
+    const share = v.day.commits / v.commits, rate = v.commits / v.days, wd = new Date(v.day.t * 1000).getUTCDay();
+    const next = share >= 1 ? null : share >= 0.1 ? [`That's ${pct(share)} of the year's.`, `占全年的 ${pct(share)}。`] : v.part || v.day.commits < rate * 2 ? null
+      : rate >= 0.75 ? [`The average was ${n(Math.round(rate))} a day.`, `平均一天 ${n(Math.round(rate))} 次。`] : [`The average was one every ${n(Math.round(1 / rate))} days.`, `平均 ${n(Math.round(1 / rate))} 天才有一次。`];
+    pages.push({ id: 'day', kicker: 'the busiest day', big: dayOf(v.day.t),
+      zh: { kicker: '最忙的一天', big: dayOf(v.day.t, 'zh'), lines: [`周${WEEK[wd]}，${n(v.day.commits)} 次提交。`, ...(next ? [next[1]] : [])] },
+      lines: [`${n(v.day.commits)} commits, on a ${DAYS[wd]}.`, ...(next ? [next[0]] : [])] });
   }
   // (which of the two came first: see above)
   const top = pages.findIndex(p => p.id === 'top'), day = pages.findIndex(p => p.id === 'day');
@@ -198,13 +214,18 @@ export function pagesOf(v, repo) {
   // the city in on the first and thaws on the second)
   const winter = p => p.id === 'gap' ? 0 : p.id === 'awake' ? 1 : null;
   const traits = v.traits.every(p => winter(p) !== null) ? [...v.traits].sort((a, b) => winter(a) - winter(b)) : v.traits;
-  for (const { score, name, proof, zh, ...page } of traits) pages.push(page);
+  for (const { score, name, proof, zh, ...page } of traits) pages.push({ ...page, zh: zh && { kicker: zh.kicker, big: zh.big, lines: zh.lines } });
   if (v.people) {
     const one = v.people === 1, all = v.newcomers === v.people;
-    pages.push({ id: 'people', kicker: 'the crew', big: one ? '1 person' : `${n(v.people)} people`, lines: [
-      one ? 'One pair of hands did all of it.' : 'Everyone who made a commit.',
-      ...(v.newcomers === null ? [] : v.founded ? (one ? [] : ['Founders, every one of them.'])
-        : one ? (all ? ['And new in town.'] : []) : v.newcomers ? [all ? 'Every one of them new in town.' : `${n(v.newcomers)} of them new in town.`] : ['Not a new face among them.'])] });
+    // (a first commit anywhere in the repo's history is what makes a newcomer: in its first year, everyone is one)
+    const fresh = v.newcomers === null || v.founded ? null : v.newcomers;
+    pages.push({ id: 'people', kicker: 'the builders', big: one ? '1 person' : `${n(v.people)} people`,
+      zh: { kicker: '建造者', big: `${n(v.people)} 人`, lines: [
+        ...(one ? ['所有提交都是同一个人做的。'] : v.founded ? [`一共 ${n(v.commits)} 次提交。`] : []),
+        ...(fresh === null ? [] : one ? (all ? ['这一年才来的。'] : []) : [all ? '全都是第一次来。' : fresh ? `${n(fresh)} 人是第一次来。` : '以前都来过。'])] },
+      lines: [
+      ...(one ? ['made every commit.'] : v.founded ? [`made ${many(v.commits, 'commit')}.`] : []),
+      ...(fresh === null ? [] : one ? (all ? ['Their first year here.'] : []) : [all ? 'All of them came for the first time.' : fresh ? `${n(fresh)} of them came for the first time.` : 'All of them had been here before.'])] });
   }
   pages.push({ id: 'verdict' });
   return pages;

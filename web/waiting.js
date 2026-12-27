@@ -6,6 +6,8 @@
 // A few things for whoever waits long enough, or pokes at it: fireworks when a block is finished
 // (and wherever you click), a car that honks back, the odd rubber duck on the hook (the Konami code
 // makes it all ducks), a UFO that comes for a brick now and then, and captions for long waits.
+import { tr } from './words.js';
+
 const W = 120, H = 76;
 const C = {
   ink: '#14121c', cloud: '#f2efe9', cloudShade: '#cdc8d2', grass: '#61944a', grassDark: '#3d6b36', road: '#6e6880', line: '#e0d7b8',
@@ -13,10 +15,13 @@ const C = {
   car: ['#c0413b', '#2f6188', '#f2c14e'], sand: '#bdb293', duck: '#f7d14a', beak: '#e8873a', ufo: '#9aa3b5', beam: 'rgba(190, 255, 170, .35)',
   spark: ['#f2c14e', '#ff6fae', '#86e0ff', '#f2efe9', '#9be36b'],
 };
-const STEPS = ['reading the git history', 'clearing the land', 'laying out the streets', 'raising the towers', 'planting the trees', 'turning on the lights'];
+const STEPS = tr(['reading the git history', 'clearing the land', 'laying out the streets', 'raising the towers', 'planting the trees', 'turning on the lights'],
+  ['翻看 git 历史', '平整土地', '规划街道', '盖起高楼', '种树', '点灯']);
 // once the steps run out and it's still going (a big repo, a cold scanner)
-const LONG = ['waiting for the concrete to dry', 'resolving merge conflicts with the neighbours', 'rebasing the foundations',
-  'git blame-ing the architect', 'squashing a few floors together', 'a big one — still pouring'];
+const LONG = tr(['waiting for the concrete to dry', 'resolving merge conflicts with the neighbours', 'rebasing the foundations',
+  'git blame-ing the architect', 'squashing a few floors together', 'a big one — still pouring'],
+  ['等水泥干透', '和邻居解决合并冲突', '给地基做 rebase', '对着建筑师 git blame', '把几层楼 squash 到一起', '工程有点大，还在浇筑']);
+const BEEP = tr('beep beep', '嘀嘀');
 const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
 
 export function startWaiting(host, label) {
@@ -159,8 +164,8 @@ export function startWaiting(host, label) {
     if (t - stepAt > 3.2 + (step === 0 ? FLOOR_T * 2 : 0) && step < STEPS.length - 1) { step++; stepAt = t; }
     const wait = t - stepAt - 6;
     let line = wait > 0 && step === STEPS.length - 1 ? LONG[Math.floor(wait / 4.5) % LONG.length] : STEPS[step];
-    if (t - honkAt < 1.2) line = 'beep beep';
-    const dots = line === 'beep beep' ? '!' : '.'.repeat(1 + Math.floor(t * 2) % 3);
+    if (t - honkAt < 1.2) line = BEEP;
+    const dots = line === BEEP ? tr('!', '！') : '.'.repeat(1 + Math.floor(t * 2) % 3);
     if (sub.textContent !== line + dots) sub.textContent = line + dots;
     raf = requestAnimationFrame(frame);
   }

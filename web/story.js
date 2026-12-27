@@ -6,6 +6,7 @@
 // (What the pages say: year.js. How the pictures look: card.js. The city's side of it: main.js's yearStage.)
 import { drawPage, yearWords, FORMATS } from './card.js';
 import { inShort } from './year.js';
+import { tr } from './words.js';
 import { canvasPNG } from './png.js';
 import { gatheringOf, loadFaces } from './people.js';
 
@@ -24,18 +25,18 @@ const steady = (k, r = 0.2) => k < r ? k * k / (2 * r) / (1 - r) : k > 1 - r ? 1
 // year: main.js's yearInfo; stage: its yearStage; capture: the city as a picture; closed: called once it's
 // over; next: where the review of the repo someone typed is, or null (none: nobody's asked for one)
 export function openStory({ year, capture, filename, stage, closed, next }) {
-  const { pages } = year, zh = year.lang === 'zh', calm = matchMedia('(prefers-reduced-motion: reduce)').matches, was = document.activeElement;
+  const { pages } = year, calm = matchMedia('(prefers-reduced-motion: reduce)').matches, was = document.activeElement;
   const box = document.createElement('div');
   box.id = 'year-story'; box.tabIndex = -1;
-  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', `${year.year} in review`);
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', `${year.year} ${tr('in review', '年度回顾')}`);
   box.innerHTML = `<div class="ys-top"><div class="ys-bars">${pages.map(() => '<i><b></b></i>').join('')}</div>
-      <button data-a="pause" aria-label="Pause">❚❚</button><button data-a="close" aria-label="Close">×</button></div>
+      <button data-a="pause" aria-label="${tr('Pause', '暂停')}">❚❚</button><button data-a="close" aria-label="${tr('Close', '关闭')}">×</button></div>
     <canvas class="ys-lawn"></canvas>
-    <div class="ys-panel" aria-hidden="true"><div class="ys-in"><p class="ys-head"></p><p class="ys-kick"></p><p class="ys-big"></p><div class="ys-track" hidden><div class="ys-months">${year.months.map((n, i) => `<div><i style="height:${n ? Math.max(6, n / Math.max(...year.months) * 100) : 0}%"></i><span>${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div><b></b></div><div class="ys-lines"></div></div></div>
-    <button class="ys-go back" aria-label="Previous page"></button><button class="ys-go" aria-label="Next page"></button>
-    ${next ? `<form class="ys-next"><label for="ys-repo">${zh ? '你的仓库呢？' : 'and yours?'}</label><input id="ys-repo" placeholder="owner/repo" autocomplete="off" autocapitalize="off" spellcheck="false"><button>${zh ? '看回顾' : 'play it'}</button></form>` : ''}
-    <div class="ys-foot"><div class="ys-shapes" role="group" aria-label="Shape of the image">${Object.keys(FORMATS).map(f => `<button data-f="${f}">${f}</button>`).join('')}</div>
-      <button data-a="share" hidden>share…</button><button data-a="save">save image</button><button data-a="copy">copy image</button><button data-a="link">copy link</button></div>
+    <div class="ys-panel" aria-hidden="true"><div class="ys-in"><p class="ys-head"></p><p class="ys-kick"></p><p class="ys-big"></p><div class="ys-track" hidden><div class="ys-months">${year.months.map((n, i) => `<div><i style="height:${n ? Math.max(6, n / Math.max(...year.months) * 100) : 0}%"></i><span>${tr('JFMAMJJASOND'[i], i + 1)}</span></div>`).join('')}</div><b></b></div><div class="ys-lines"></div></div></div>
+    <button class="ys-go back" aria-label="${tr('Previous page', '上一页')}"></button><button class="ys-go" aria-label="${tr('Next page', '下一页')}"></button>
+    ${next ? `<form class="ys-next"><label for="ys-repo">${tr('and yours?', '你的仓库呢？')}</label><input id="ys-repo" placeholder="owner/repo" autocomplete="off" autocapitalize="off" spellcheck="false"><button>${tr('play it', '看回顾')}</button></form>` : ''}
+    <div class="ys-foot"><div class="ys-shapes" role="group" aria-label="${tr('Shape of the image', '图片形状')}">${Object.entries(FORMATS).map(([f, { name }]) => `<button data-f="${f}">${name}</button>`).join('')}</div>
+      <button data-a="share" hidden>${tr('share…', '分享…')}</button><button data-a="save">${tr('save image', '保存图片')}</button><button data-a="copy">${tr('copy image', '复制图片')}</button><button data-a="link">${tr('copy link', '复制链接')}</button></div>
     <div class="ys-say" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>`;
   document.body.append(box);
   const $ = s => box.querySelector(s), bars = [...box.querySelectorAll('.ys-bars b')], panel = $('.ys-panel'), lawn = $('.ys-lawn'), lg = lawn.getContext('2d');
@@ -111,10 +112,10 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
       const now = m + (d.getUTCDate() - 1 + d.getUTCHours() / 24) / new Date(Date.UTC(year.year, m + 1, 0)).getUTCDate();
       line.style.transform = `scaleX(${now / 12})`;
       months.forEach((el, i) => { el.firstChild.style.transform = `scaleY(${unit(now - i)})`; el.classList.toggle('on', now >= i); });
-      return say('the year goes by', `${year.year}`, `${year.year}`, [], 0);
+      return say(tr('the year goes by', '这一年'), `${year.year}`, `${year.year}`, [], 0);
     }
-    if (run) return say(to.at < from.at ? 'winding back to' : 'on the way to', `${year.year}`, `${year.year}`, [], 0);
-    if (page.id === 'verdict') return say('one more thing', `${year.year}?`, `${year.year}?`, ['So what kind of year was it?'], there > 0 ? 1 : 0);
+    if (run) return say(to.at < from.at ? tr('winding back to', '倒回') : tr('on the way to', '前往'), `${year.year}`, `${year.year}`, [], 0);
+    if (page.id === 'verdict') return say(tr('the whole year', '全年'), ...Array(2).fill(tr(`${year.commits.toLocaleString('en')} commit${year.commits === 1 ? '' : 's'}`, `${year.commits.toLocaleString('en')} 次提交`)), [], 0);
     const { kicker, big, lines } = page, since = calm ? 99 : Math.max(0, there);
     const now = page.id === 'top' ? big.slice(0, Math.ceil(since * 24)) : big;
     const after = page.id === 'people' ? 1 : 0.4, next = page.id === 'gap' ? BACK - after : 0.6;
@@ -157,7 +158,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     if (!page.view.snow) stage.snow(0);
     if (!page.view.night) stage.night(0);
     $('.ys-go.back').disabled = i === 0;
-    $('.ys-say').textContent = page.id === 'verdict' ? '' : `${page.kicker}: ${page.big}. ${page.lines.join(' ')}`;
+    $('.ys-say').textContent = page.id === 'verdict' ? '' : tr(`${page.kicker}: ${page.big}. ${page.lines.join(' ')}`, `${page.kicker}：${page.big}。${page.lines.join('')}`);
     if (calm) { stage.clock(to.at); stage.aim(to.center, to.zoom); stage.step(0, true); }
   }
   const once = (what, when, run) => { if (when && !done[what]) { done[what] = true; run(); } };
@@ -214,7 +215,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     if (page.id === 'verdict') once('card', there >= (calm ? 0 : ASK) && words, () => {
       if (wide) panel.style.height = `${(H - M * 2) * u}px`;
       words.canvas.classList.add('on');
-      $('.ys-say').textContent = `${year.year}: ${inShort(year, year.lang)}.`;
+      $('.ys-say').textContent = tr(`${year.year}: ${inShort(year)}.`, `${year.year}：${inShort(year, 'zh')}。`);
     });
     if (page.id === 'verdict') once('next', done.card && there >= (calm ? 0 : ASK + 1.6), () => $('.ys-next')?.classList.add('on'));
     panel.style.visibility = page.id === 'verdict' && done.card && !wide ? 'hidden' : 'visible';
@@ -222,7 +223,7 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
     bars.forEach((b, i) => { b.style.transform = `scaleX(${i < at ? 1 : i > at ? 0 : unit(t / whole)})`; });
     if (t >= whole && !last && !calm) go(at + 1);
   }
-  const setPaused = v => { paused = v; $('[data-a=pause]').textContent = v ? '▶' : '❚❚'; $('[data-a=pause]').setAttribute('aria-label', v ? 'Play' : 'Pause'); };
+  const setPaused = v => { paused = v; $('[data-a=pause]').textContent = v ? '▶' : '❚❚'; $('[data-a=pause]').setAttribute('aria-label', v ? tr('Play', '播放') : tr('Pause', '暂停')); };
 
   function close() {
     ended = true; box.remove(); stage.end();
@@ -275,27 +276,27 @@ export function openStory({ year, capture, filename, stage, closed, next }) {
   $('[data-a=share]').onclick = async () => {
     setPaused(true);
     const p = pages[at], repo = `${year.owner ? `${year.owner}/` : ''}${year.repo}`;
-    const said = p.id === 'verdict' ? year.lang === 'zh' ? `${repo} 的 ${year.year}：${inShort(year, 'zh')}` : `${year.year} in ${repo}: ${inShort(year)}` : `${year.year} in ${repo}, ${p.kicker}: ${p.big}`;
+    const said = p.id === 'verdict' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`) : tr(`${year.year} in ${repo}, ${p.kicker}: ${p.big}`, `${repo} 的 ${year.year}，${p.kicker}：${p.big}`);
     try { await navigator.share({ files: [new File([await picture()], name(), { type: 'image/png' })], text: said, url: year.link }); } catch { /* cancelled */ }
   };
   $('[data-a=save]').onclick = async e => {
     setPaused(true);
     const b = e.currentTarget, a = document.createElement('a');
-    try { a.download = name(); a.href = URL.createObjectURL(await picture()); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10e3); flash(b, 'saved'); }
-    catch { flash(b, "couldn't save it"); }
+    try { a.download = name(); a.href = URL.createObjectURL(await picture()); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10e3); flash(b, tr('saved', '已保存')); }
+    catch { flash(b, tr("couldn't save it", '没能保存')); }
   };
   $('[data-a=copy]').onclick = async e => {
     setPaused(true);
     const b = e.currentTarget;
     // (Safari wants the clipboard asked for within the click, the picture may follow)
-    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture() })]); flash(b, 'copied'); }
-    catch { flash(b, "can't copy here"); }
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture() })]); flash(b, tr('copied', '已复制')); }
+    catch { flash(b, tr("can't copy here", '这里不能复制')); }
   };
   $('[data-a=link]').onclick = async e => {
     setPaused(true);
     const b = e.currentTarget;
-    try { await navigator.clipboard.writeText(year.link); flash(b, 'link copied'); }
-    catch { prompt('Copy this link:', year.link); }
+    try { await navigator.clipboard.writeText(year.link); flash(b, tr('link copied', '链接已复制')); }
+    catch { prompt(tr('Copy this link:', '复制这个链接：'), year.link); }
   };
   measure();
   box.focus();

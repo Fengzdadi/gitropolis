@@ -263,7 +263,7 @@ export function cityMetrics(city, now = Date.now() / 1000) {
 }
 
 // Each archetype: a list of [score 0..1, reason] terms; the city's score is their mean.
-const ARCHETYPES = {
+export const ARCHETYPES = {
   farm: m => [
     [ramp(m.farmShare, 0.3, 0.6), `${pct(m.farmShare)} of it is notebooks and data, not code`],
     [ramp(m.farmFiles, 10, 60), [m.notebooks && `${m.notebooks} notebooks`, m.datasets && `${m.datasets} datasets`, m.models && `${m.models} models`].filter(Boolean).join(', ') + ' on the land'],

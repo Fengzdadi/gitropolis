@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // gitropolis [repo] [--port 4173] [--out city.json] [--no-open]
 //           [--style pixel|maquette|plan|nocturne|neon] [--city auto|<archetype>] [--pixel 1] [--zoom 1]
-//           [--still frame.png] [--shot hero|aerial|street|plan] [--no-hud] [--card card.png] [--shape landscape|square|story] [--full] [--year [2026] [--lang zh]]
+//           [--still frame.png] [--shot hero|aerial|street|plan] [--no-hud] [--card card.png] [--shape landscape|square|story] [--full] [--year [2026]] [--lang en|zh]
 //           [--video city.mp4] [--gif city.gif] [--static] [--people] [--faces] [--duration 20] [--fps 30] [--size 1920x1080] [--max-mb 9.5] [--headed]
 //           [--bench] [--help] [--version]
 import { createServer } from 'node:http';
@@ -30,7 +30,8 @@ if (args.includes('--help') || args.includes('-h')) {
   --pixel <n>  --zoom <n>               art-pixel size (default 1, 2 for chunkier art), close-up factor
   --still <file.png> [--shot hero|aerial|street|plan] [--no-hud]
   --card <file.png> [--shape landscape|square|story] [--full]   a share card (pixel style)
-  --year [2026] [--lang zh]             the year in review: with --card, its card; without, the city opens on it (zh: its name in Chinese)
+  --year [2026]                         the year in review: with --card, its card; without, the city opens on it
+  --lang en|zh                          the page or the card in English or Chinese (default: the browser's; a card: English)
   --video <file.mp4>  --gif <file.gif>  film the city growing (needs ffmpeg and Chrome)
   --static  --duration <s>  --fps <n>  --size <WxH>  --max-mb <n>  --headed
   --people                              films: everyone who made a commit gathers as they join (pixel style)
@@ -85,7 +86,7 @@ if (yearOpt) {
   if (cardFull) fail('--full is for the plain share card, not the one of a year');
   if (card && !['landscape', 'square', 'story'].includes(cardShape)) fail('--shape is landscape, square or story');
 }
-const lang = oneOf('--lang', flag('--lang', yearOpt && !card ? '' : 'en'), ['', 'en', 'zh']); // (none: the browser's own)
+const lang = oneOf('--lang', flag('--lang', ''), ['', 'en', 'zh']); // (none: the browser's own, and English for a card)
 const still = flag('--still') || card;
 if (card && !['landscape', 'square', 'story', 'brand', 'social'].includes(cardShape)) { console.error(`gitropolis: --shape is landscape, square or story`); process.exit(1); }
 const shot = oneOf('--shot', flag('--shot', 'hero'), ['hero', 'aerial', 'street', 'plan']);
@@ -294,12 +295,12 @@ server.listen(port, '127.0.0.1');
 server.on('listening', () => {
   const link = `http://localhost:${port}`;
   if (!rec) {
-    const view = `${link}/?${styleAsked ? `style=${style}&` : ''}city=${cityOpt}${pxOpt ? `&px=${pxOpt}` : ''}${zoomOpt ? `&zoom=${zoomOpt}` : ''}${year ? `&year=${year}${lang ? `&lang=${lang}` : ''}` : ''}`;
+    const view = `${link}/?${styleAsked ? `style=${style}&` : ''}city=${cityOpt}${pxOpt ? `&px=${pxOpt}` : ''}${zoomOpt ? `&zoom=${zoomOpt}` : ''}${year ? `&year=${year}` : ''}${lang ? `&lang=${lang}` : ''}`;
     console.log(`  city open at ${cyan(view)}`);
     if (!noOpen) openBrowser(view);
     return;
   }
-  const recUrl = card ? `${link}/?card=${encodeURIComponent(cardShape)}&post=1&city=${cityOpt}${cardFull ? '&full=1' : ''}${year ? `&year=${year}${lang ? `&lang=${lang}` : ''}` : ''}`
+  const recUrl = card ? `${link}/?card=${encodeURIComponent(cardShape)}&post=1&city=${cityOpt}${cardFull ? '&full=1' : ''}${year ? `&year=${year}` : ''}${lang ? `&lang=${lang}` : ''}`
     : `${link}/?record=1&w=${w}&h=${h}&fps=${fps}&dur=${duration}&style=${style}&city=${cityOpt}${pxOpt ? `&px=${pxOpt}` : ''}${zoomOpt ? `&zoom=${zoomOpt}` : ''}` +
     (still ? `&still=1&shot=${shot}${noHud ? '&hud=0' : ''}` : '') + (fixedCam ? '&static=1' : '') + (people ? '&people=1' : '') + (benchMode ? '&bench=1' : '');
   console.log(card ? `  drawing a ${cardShape} share card …` : still ? `  photographing ${style} / ${shot} at ${w}x${h} …` : `  filming ${duration}s at ${w}x${h}@${fps}fps …`);
