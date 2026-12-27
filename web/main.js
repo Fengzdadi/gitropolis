@@ -1069,9 +1069,10 @@ function yearInfo(year, owner, repo) {
     pages: pages.map(p => ({ ...p, ...tr(null, p.zh), view: viewOf(p, y, last) })) };
 }
 // The city as each page of the year shows it: until: as it stood then (seconds); lit: only these
-// buildings lit; close: how many times nearer than the whole city it may go to frame them
+// buildings lit; close: how many times nearer than the whole city it may go to frame them (or near's, when
+// that's others: at New Year, what stood then, and not the empty lots of all that was to come)
 function viewOf(page, y, last) {
-  if (page.id === 'opening') return { until: y.from };
+  if (page.id === 'opening') return { until: y.from, near: files.map((_, i) => i).filter(i => files[i].born < y.from && !(files[i].gone && files[i].died < y.from)), close: 2.6 };
   if (page.id === 'top') {
     // (a file added, deleted and added again is several buildings: the last one up by then. One that
     // came down in the year is shown on the day before)
@@ -1264,8 +1265,9 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
     const theirs = fitFrame(artW / artH, bands, only);
     Object.assign(fit, { center: theirs.center, zoom: Math.min(theirs.zoom, fit.zoom * 2.5) });
   }
-  if (view?.close && view.lit?.length) {
-    const near = fitFrame(artW / artH, bands, new Set(view.lit));
+  const those = view?.near ?? view?.lit;
+  if (view?.close && those?.length) {
+    const near = fitFrame(artW / artH, bands, new Set(those));
     Object.assign(fit, { center: near.center, zoom: Math.min(near.zoom, fit.zoom * view.close) });
   }
   aimPixel(fit.center, fit.zoom);
@@ -1358,8 +1360,9 @@ function yearStage() {
     // where the camera should be to show a page's view, clear of what's written over it
     shot(view, bands) {
       const all = fitFrame(viewW() / viewH(), bands);
-      if (!view.close || !view.lit?.length) return { center: all.center, zoom: all.zoom };
-      const near = fitFrame(viewW() / viewH(), bands, new Set(view.lit));
+      const those = view.near ?? view.lit;
+      if (!view.close || !those?.length) return { center: all.center, zoom: all.zoom };
+      const near = fitFrame(viewW() / viewH(), bands, new Set(those));
       return { center: near.center, zoom: Math.min(near.zoom, all.zoom * view.close) };
     },
     aim: aimPixel,

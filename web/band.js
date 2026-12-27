@@ -89,7 +89,7 @@ export function openMusic(ctx, year) {
   function hush(on) {
     if (on === quiet) return;
     quiet = on; clearTimeout(timer);
-    if (!on) ctx.resume();
+    if (!on) ctx.resume().catch(() => {}); // (closed before it was let play)
     out.gain.cancelScheduledValues(ctx.currentTime);
     out.gain.setTargetAtTime(on ? 0 : full, ctx.currentTime, 0.04);
     if (on) timer = setTimeout(() => ctx.suspend(), 220);

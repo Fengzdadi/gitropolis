@@ -456,6 +456,32 @@ function yearLayout(y, format, { W, H, width, fit, short, wrap, panel, text, g }
   } };
 }
 
+// The year as a calendar, a square a day and a column a week (Mondays at the top): the more commits the
+// darker, and the stretch a page is about (its days) in red, or in the colour of ice when it's that nobody
+// came. c: how far apart the squares are (see weeks); shown: how much of that stretch is marked yet, 0..1.
+export const weeks = w => Math.max(3, Math.floor(w / 54)), daysTall = c => 7 * c - Math.max(1, Math.round(c / 7));
+export function drawDays(g, year, page, x, y, c, shown = 1) {
+  const DAY = 86400, gap = Math.max(1, Math.round(c / 7)), n = Math.round((year.to - year.from) / DAY), first = (new Date(year.from * 1000).getUTCDay() + 6) % 7;
+  const made = year.perDay ??= year.times.reduce((d, t) => { d[Math.floor((t - year.from) / DAY)]++; return d; }, new Array(n).fill(0));
+  // (dark is what one day in ten is: a single wild one would leave the rest all alike)
+  const some = made.filter(Boolean).sort((a, b) => a - b), many = Math.max(2, some[Math.floor(some.length * 0.9)] ?? 2);
+  const [a, b] = page.days.map(t => (t - year.from) / DAY), till = a + Math.ceil((b - a) * shown), told = (year.end - year.from) / DAY, began = Math.floor((year.began - year.from) / DAY);
+  for (let d = 0; d < n; d++) {
+    const at = d + first, on = d >= a && d < till, k = made[d];
+    g.fillStyle = on ? page.id === 'gap' ? '#86bfd9' : ACCENT : d > told || d < began ? '#e3ded6' : !k ? BAR_OFF : k >= many ? INK : k >= many / 2 ? SOFT : k >= many / 5 ? '#6e6880' : '#9c97a8';
+    g.fillRect(x + Math.floor(at / 7) * c, y + at % 7 * c, c - gap, c - gap);
+  }
+  // (one day alone is easily missed: a frame round it)
+  if (b - a === 1 && shown > 0) { const at = a + first; g.fillStyle = ACCENT; g.fillRect(x + Math.floor(at / 7) * c - gap * 2, y + at % 7 * c - gap * 2, c + gap * 3, c + gap * 3); }
+}
+
+// What someone on the lawn did here, a line or two of it: how much, and where they began
+export function didHere(p, kit) {
+  const n = p.n.toLocaleString('en'), file = p.began && fileName(p.began.p);
+  return [kit.hat === 'crown' ? tr(`${n} commits, the most of anyone`, `一共 ${n} 次提交，最多的一位`) : tr(`${n} commit${p.n === 1 ? '' : 's'} in all`, `一共 ${n} 次提交`),
+    p.first ? tr('the first to come', '第一个来的') : file && tr(`began at ${file}`, `从 ${file} 开始`)].filter(Boolean);
+}
+
 // One page of the year (year.js's pagesOf): what it's about, big, on a panel in the top corner, and the
 // city as it was then. The page on the people has them all on a lawn along the foot of the picture, the
 // year's newcomers waving (gather: their lawn, footH: how much of the design's height it takes).
@@ -466,7 +492,8 @@ function pageLayout(y, page, format, { W, H, width, fit, short, wrap, panel, tex
   const bp = fit(page.big, z(76), iw, 600, z(26)), title = short(page.big, bp, iw);
   const lines = page.lines.map(l => wrap(l, z(21), iw, 3));
   const head = `${whole} · ${y.year}`, hp = fit(head, z(18), iw, 600, 11), up = fit(y.url, z(16), iw, 400, 11);
-  const ph = P * 2 + hp + z(34) + bp + z(4) + lines.reduce((s, l) => s + l.length * z(26) + z(6), 0) + z(12) + up + 4;
+  const c = weeks(iw), cal = page.days ? daysTall(c) + z(16) : 0;
+  const ph = P * 2 + hp + z(34) + bp + z(4) + lines.reduce((s, l) => s + l.length * z(26) + z(6), 0) + cal + z(12) + up + 4;
   let gather = null, footH = 0;
   if (page.id === 'people') {
     const fresh = y.newcomers && !y.founded ? new Set(y.folk.filter(p => p.t >= y.from && p.t < y.to)) : null;
@@ -474,7 +501,19 @@ function pageLayout(y, page, format, { W, H, width, fit, short, wrap, panel, tex
     footH = gather.h * art;
   }
   return { gather, footH,
-    bands: wide ? { left: (M + PW + 12) / W, right: 12 / W, top: 16 / H, bottom: (footH + 16) / H } : { top: (M + ph + 12) / H, bottom: (footH + 16) / H },
+    // someone on the lawn, by name: a sign on a post over their head (or under their feet, where the panel's in the way)
+    meet(i) {
+      const p = y.folk[i], at = gather.head(i), up = H - gather.tall * art, cx = at.x * art, top = up + at.y * art, s = v => z(v * (wide ? 1 : 0.86));
+      const lines = [p.name, ...didHere(p, gather.kits[i])].map((t, k) => [short(t, s(k ? 17 : 21), iw, k ? 400 : 600), s(k ? 17 : 21), k ? 400 : 600]);
+      const w = Math.ceil(Math.max(...lines.map(([t, px, b]) => width(t, px, b)))) + s(12) * 2, h = lines.reduce((n, l) => n + l[1] * 1.3, 0) + s(9) * 2, post = s(12);
+      const x = Math.max(M, Math.min(W - M - w, cx - w / 2)), over = top - post - h, under = over < M + ph + SHADOW * 2 && x < M + PW + SHADOW, v0 = under ? up + at.foot * art + post : over;
+      g.fillStyle = INK; g.fillRect(Math.round(cx - 2), under ? v0 - post : v0 + h, 4, post);
+      panel(x, v0, w, h);
+      let v = v0 + s(9);
+      lines.forEach(([t, px, b], k) => { v += px * 1.3; text(t, x + s(12), v - px * 0.34, px, k ? SOFT : INK, b); });
+    },
+    // (the city goes round the panel, and has all the rest of the picture)
+    bands: wide ? { left: 14 / W, right: 14 / W, top: 14 / H, bottom: (footH + 14) / H, corner: { x: (M + PW + SHADOW + 10) / W, y: (M + ph + SHADOW + 10) / H } } : { top: (M + ph + 12) / H, bottom: (footH + 16) / H },
     paint() {
       panel(M, M, PW, ph);
       let v = M + P + hp * 0.85;
@@ -483,6 +522,7 @@ function pageLayout(y, page, format, { W, H, width, fit, short, wrap, panel, tex
       v += bp + z(4) - bp * 0.12; text(title, x - 2, v, bp, ACCENT, 600);
       v += bp * 0.12 + z(4);
       for (const l of lines) { v += z(6); for (const t of l) { v += z(26); text(t, x, v - z(6), z(21), INK); } }
+      if (cal) drawDays(g, y, page, x, v + z(12), c);
       text(short(y.url, up, iw, 400), x, M + ph - P, up, SOFT);
     } };
 }
@@ -503,8 +543,9 @@ export async function drawCard(format, info, capture, { k = 2, full = false } = 
   return out;
 }
 
-// One page of a year in review as a picture of its own, to save or share (story.js plays them)
-export async function drawPage(format, year, page, capture, { k = 2 } = {}) {
+// One page of a year in review as a picture of its own, to save or share (story.js plays them). who: on the
+// page about the people, the one of them it's of (their place in year.folk; -1: nobody more than the rest)
+export async function drawPage(format, year, page, capture, { k = 2, who = -1 } = {}) {
   const { W, H } = FORMATS[format];
   await fontsReady();
   if (page.id === 'people') await loadFaces(year.folk);
@@ -512,10 +553,11 @@ export async function drawPage(format, year, page, capture, { k = 2 } = {}) {
   out.width = W * k; out.height = H * k;
   const g = out.getContext('2d');
   g.scale(k, k);
-  const { bands, paint, gather, footH } = layout(g, format, { annual: year, page }, { W, H });
+  const { bands, paint, gather, footH, meet } = layout(g, format, { annual: year, page }, { W, H });
   blit(g, capture(Math.round(W * k / 2), Math.round(H * k / 2), bands, page.view), W, H);
-  if (gather) { g.imageSmoothingEnabled = false; const tall = footH * gather.tall / gather.h; g.drawImage(gather.upTo(year.folk.length), 0, H - tall, W, tall); }
+  if (gather) { gather.marked = who; g.imageSmoothingEnabled = false; const tall = footH * gather.tall / gather.h; g.drawImage(gather.upTo(year.folk.length), 0, H - tall, W, tall); }
   paint();
+  if (gather?.head(who)) meet(who); // (a crowd of thousands may not all be in it)
   return out;
 }
 // Only the words of the year's card, for W × H of the design at k screen pixels to each of its units:
@@ -633,21 +675,26 @@ export async function filmCity(kind, format, info, stage, { people = false, prog
 // or hand it to the phone's share sheet
 // (year: the picture of a year in review, see year.js; its button says which year)
 const KINDS = { png: tr('image', '图片'), year: 'year', gif: 'GIF', mp4: tr('video', '视频'), badge: tr('README badge', 'README 徽章') };
+// (moment: opened from a year in review as it plays, it's about the pages played so far instead, one picture
+// each: { at: which, pages: [{ i, label, thumb }] (thumb: a canvas), draw(i, format, k, who), who(i): whose name
+// can be on it (or null), name(i, format), said(i), shown(): the first is up, closed() })
 const BADGES = [['', tr('shields style', 'shields 风格')], ['pixel', tr('pixel', '像素')], ['card', tr('info card', '信息卡')]];
-export function openShareDialog({ info, capture, stage, link, filename, badge, year, named, play }) {
+export function openShareDialog({ info, capture, stage, link, filename, badge, year, named, play, moment }) {
   document.getElementById('card-dialog')?.remove();
   const box = document.createElement('div');
-  box.id = 'card-dialog';
-  const title = info.person ? tr(`share ${info.person.name}'s buildings`, info.person.most ? `分享 ${info.person.name} 提交最多的楼` : `分享 ${info.person.name} 盖的楼`) : tr('share this city', '分享这座城市');
+  box.id = 'card-dialog'; if (moment) box.className = 'moment';
+  const title = moment ? tr('save this page', '保存这一页') : info.person ? tr(`share ${info.person.name}'s buildings`, info.person.most ? `分享 ${info.person.name} 提交最多的楼` : `分享 ${info.person.name} 盖的楼`) : tr('share this city', '分享这座城市');
   box.innerHTML = `<div class="card-panel" role="dialog" aria-modal="true" aria-label="${tr('Share', '分享')}">
     <div class="card-head"><b></b><button class="card-x" aria-label="${tr('Close', '关闭')}">×</button></div>
     <div class="card-kinds">${Object.entries(KINDS).map(([id, l]) => `<button data-k="${id}">${l}</button>`).join('')}</div>
+    <div class="card-strip" role="group" aria-label="${tr('Page', '哪一页')}" hidden></div>
     <div class="card-formats">${Object.entries(FORMATS).map(([id, f]) => `<button data-f="${id}">${f.name}<small>${f.label}</small></button>`).join('')}</div>
     <div class="card-view"><span>${tr('drawing…', '正在画…')}</span><img alt="${tr('Share card preview', '分享图预览')}"><video muted loop playsinline controls hidden></video>
       <div class="card-badges" hidden>${BADGES.map(([st, l]) => `<div><img data-b="${st}" alt="${l} badge"><button data-md="${st}">${tr('copy Markdown', '复制 Markdown')}</button><small>${l}</small></div>`).join('')}</div></div>
     <div class="card-actions">
       <label class="card-hd"><input type="checkbox" data-o="full"> ${tr('full bleed', '铺满画面')}</label>
       <label class="card-hd"><input type="checkbox" data-o="hd"> ${tr('extra sharp (3×)', '更清晰（3×）')}</label>
+      <label class="card-hd card-who" hidden><input type="checkbox" data-o="who" checked> <span></span></label>
       <label class="card-hd card-film"><input type="checkbox" data-o="people" checked> ${tr('who joined', '显示建造者')}</label>
       <button data-a="play" hidden>${tr('▶ page by page', '▶ 逐页播放')}</button><button data-a="download">${tr('download', '下载')}</button><button data-a="copy">${tr('copy image', '复制图片')}</button>
       <button data-a="share" hidden>${tr('share…', '分享…')}</button><button data-a="link">${tr('copy link', '复制链接')}</button>
@@ -660,12 +707,27 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
   if (!badge) $('[data-k=badge]').hidden = true; // badges are served by gitropolis.dev, for public repos
   const badgeUrl = st => `${badge}/badge.svg${st ? `?style=${st}` : ''}`;
   const markdown = st => `[![gitropolis](${badgeUrl(st)})](${badge})`;
-  let kind = 'png', format = innerWidth < innerHeight ? 'story' : 'landscape', blob = null, url = null, job = 0;
-  const still = () => kind === 'png' || kind === 'year', ext = () => still() ? 'png' : kind;
-  const linkNow = () => kind === 'year' ? year.link : link;
-  const name = () => `${filename}${kind === 'year' ? `-${year.year}` : ''}-${format}${kind === 'png' && $('[data-o=full]').checked ? '-full' : ''}.${ext()}`;
-  const close = () => { job++; box.remove(); removeEventListener('keydown', onKey, true); if (url) URL.revokeObjectURL(url); };
-  const onKey = e => { if (e.key === 'Escape') close(); if (box.contains(e.target) || e.key === 'Escape') e.stopPropagation(); };
+  if (moment) {
+    $('.card-kinds').hidden = true; $('.card-strip').hidden = false;
+    $('.card-strip').append(...moment.pages.map(({ i, label, thumb }) => {
+      const b = document.createElement('button'), s = document.createElement('small');
+      b.dataset.p = i; s.textContent = label; b.append(thumb, s);
+      b.onclick = () => turn(i);
+      return b;
+    }));
+  }
+  let page = moment?.at, shown = false;
+  const turn = i => { if (i === page || !moment.pages.some(p => p.i === i)) return; page = i; render(); };
+  let kind = moment ? 'page' : 'png', format = innerWidth < innerHeight ? 'story' : 'landscape', blob = null, url = null, job = 0;
+  const still = () => kind === 'png' || kind === 'year' || kind === 'page', ext = () => still() ? 'png' : kind;
+  const linkNow = () => kind === 'year' || moment ? year.link : link;
+  const name = () => moment ? moment.name(page, format) : `${filename}${kind === 'year' ? `-${year.year}` : ''}-${format}${kind === 'png' && $('[data-o=full]').checked ? '-full' : ''}.${ext()}`;
+  const close = () => { job++; box.remove(); removeEventListener('keydown', onKey, true); if (url) URL.revokeObjectURL(url); moment?.closed(); };
+  const onKey = e => {
+    if (e.key === 'Escape') close();
+    else if (moment && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); turn(page + (e.key === 'ArrowLeft' ? -1 : 1)); } 
+    if (box.contains(e.target) || e.key === 'Escape') e.stopPropagation();
+  };
   addEventListener('keydown', onKey, true);
   box.onclick = e => { if (e.target === box) close(); };
   $('.card-x').onclick = close;
@@ -685,8 +747,11 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     }
     box.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === format));
     box.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
+    box.querySelectorAll('[data-p]').forEach(b => { const on = +b.dataset.p === page; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     // (a picture's options, and a film's: who joined, when the city has more than one person to show)
-    box.querySelectorAll('.card-hd').forEach(l => { l.hidden = l.classList.contains('card-film') ? still() || !info.crowd || !!info.person : !still() || kind === 'year' && !!l.querySelector('[data-o=full]'); });
+    box.querySelectorAll('.card-hd').forEach(l => { l.hidden = l.classList.contains('card-film') ? still() || !info.crowd || !!info.person : !still() || kind !== 'png' && !!l.querySelector('[data-o=full]'); });
+    const whose = moment?.who(page);
+    $('.card-who').hidden = !whose; if (whose) $('.card-who span').textContent = tr(`${whose}'s sign`, `${whose} 的名牌`);
     $('[data-a=copy]').hidden = !still();
     $('[data-a=play]').hidden = kind !== 'year' || !play;
     status.hidden = false; status.textContent = still() ? tr('drawing…', '正在画…') : tr('filming…', '正在拍…');
@@ -697,7 +762,8 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     let b;
     try {
       b = still()
-        ? await drawCard(format, kind === 'year' ? { annual: year } : info, capture, { k: $('[data-o=hd]').checked ? 3 : 2, full: kind === 'png' && $('[data-o=full]').checked }).then(canvasPNG)
+        ? moment ? await moment.draw(page, format, $('[data-o=hd]').checked ? 3 : 2, $('[data-o=who]').checked).then(canvasPNG)
+          : await drawCard(format, kind === 'year' ? { annual: year } : info, capture, { k: $('[data-o=hd]').checked ? 3 : 2, full: kind === 'png' && $('[data-o=full]').checked }).then(canvasPNG)
         : await filmCity(kind === 'gif' ? 'gif' : 'mp4', format, info, stage, {
           people: $('[data-o=people]').checked,
           cancelled: () => mine !== job,
@@ -715,6 +781,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     img.hidden = isVideo; video.hidden = !isVideo; $('[data-a=download]').hidden = false;
     if (isVideo) { video.src = url; video.play().catch(() => {}); } else { video.removeAttribute('src'); img.src = url; }
     img.style.opacity = video.style.opacity = 1; status.hidden = true;
+    if (moment && !shown) { shown = true; moment.shown(); }
     $('[data-a=download]').textContent = `${tr('download', '下载')} ${still() ? 'PNG' : KINDS[kind]} · ${(b.size / 1e6).toFixed(1)} MB`;
     $('[data-a=share]').hidden = !navigator.canShare?.({ files: [new File([b], name(), { type: b.type })] });
   }
@@ -733,7 +800,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
   };
   $('[data-a=share]').onclick = async () => {
     const repo = `${info.owner ? `${info.owner}/` : ''}${info.repo}`, p = info.person;
-    const said = kind === 'year' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`)
+    const said = moment ? moment.said(page) : kind === 'year' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`)
       : p ? tr(`${p.name} ${p.verb} ${p.n} of the ${p.of} buildings in ${repo}`, `${repo} 的 ${p.of} 栋楼里，有 ${p.n} 栋${p.most ? `数 ${p.name} 提交最多` : `是 ${p.name} 盖的`}`)
       : tr(`${repo} is built like ${info.phrase}`, `${repo} 建得像${info.phrase}`);
     try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: said, url: linkNow() }); }
@@ -749,5 +816,6 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     try { await navigator.clipboard.writeText(linkNow()); flash(e.target, tr('link copied', '链接已复制')); }
     catch { prompt(tr('Copy this link:', '复制这个链接：'), linkNow()); }
   };
+  if (moment) { $('.card-panel').tabIndex = -1; $('.card-panel').focus(); }
   render();
 }
