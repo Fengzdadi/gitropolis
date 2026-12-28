@@ -13,12 +13,18 @@ import puppeteer from '@cloudflare/puppeteer';
 import Anthropic from '@anthropic-ai/sdk';
 import { badgeSVG } from './badge.js';
 import { NAMING, briefOf, nameYear, stillGood } from './naming.js';
-import { askScanner } from './scanner.js';
+import { askScanner, seeThrough } from './scanner.js';
 import { SCANNER } from '../container/version.mjs';
 
 export class Scanner extends Container {
   defaultPort = 8080;
   sleepAfter = '2m';
+  // A scan goes on to its end and its city is kept, whether or not anyone is still waiting for it (see seeThrough)
+  fetch(req) {
+    const job = seeThrough(url => super.fetch(new Request(url)), req, (info, body) => keepCity(info, body, this.env, this.ctx));
+    this.ctx.waitUntil(job.catch(() => {}));
+    return job;
+  }
 }
 
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -84,21 +90,23 @@ async function city(owner, repo, req, env, ctx) {
   const ip = req.headers.get('cf-connecting-ip') || 'unknown';
   if (env.SCAN_LIMIT && !(await env.SCAN_LIMIT.limit({ key: ip })).success) return json(429, { error: 'too many new cities at once — try again in a minute' });
   let res;
-  try { res = await askScanner(() => env.SCANNER.getByName(slot(info.full.toLowerCase())), info.full, SCAN_WAIT); } catch (err) { return json(502, { error: `couldn't build the city: ${err.message}` }); }
+  try { res = await askScanner(() => env.SCANNER.getByName(slot(info.full.toLowerCase())), info, SCAN_WAIT); } catch (err) { return json(502, { error: `couldn't build the city: ${err.message}` }); }
   if (res.status === 503) return json(503, { error: 'every city builder is busy — try again in a few minutes' }, { 'retry-after': '120' });
   if (res.status !== 200) return json(502, { error: `couldn't build the city: ${res.text.slice(0, 300)}` });
   const body = res.text;
   // a container still on the image from before a deploy: its city is shown, but not kept as this
   // version's, and without the tag (a browser holding it would be told its old city is current)
   if (res.version !== String(SCANNER)) return new Response(body, { headers: { 'content-type': 'application/json', 'x-city-cache': 'old-scanner', ...headers, 'cache-control': 'no-store' } });
-  // keep the city, then its summary and its share card (which reads the city back through the API),
-  // and let go of the repo's commits that are no longer wanted (never this one, and never in the way)
-  ctx.waitUntil((async () => {
-    await env.CITIES.put(key, body, { httpMetadata: { contentType: 'application/json' }, customMetadata: { stars: String(info.stars) } });
-    const kept = await saveSummary(env, info, body);
-    await Promise.all([prune(env, info, kept).catch(err => console.log('prune failed', info.full, String(err))), prepareCard(info, req.url, env)]);
-  })());
+  // the scanner has kept the city by now: draw its share card (which reads the city back through the API)
+  if (res.kept) ctx.waitUntil(prepareCard(info, req.url, env));
   return new Response(body, { headers: { 'content-type': 'application/json', 'x-city-cache': 'miss', ...headers, etag } });
+}
+
+// Keep a city, then (without holding up the answer) its summary, and let go of the repo's commits that are
+// no longer wanted (never this one)
+async function keepCity(info, body, env, ctx) {
+  await env.CITIES.put(cityKey(info), body, { httpMetadata: { contentType: 'application/json' }, customMetadata: { stars: String(info.stars) } });
+  ctx.waitUntil(saveSummary(env, info, body).then(kept => prune(env, info, kept)).catch(err => console.log('summary or prune failed', info.full, String(err))));
 }
 
 const CARD = 2;               // bump when the card's look (or its encoding) changes
