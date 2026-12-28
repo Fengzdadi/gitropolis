@@ -8,12 +8,13 @@
 // The music: tune.js and band.js.)
 import { notable } from './titles.js';
 import { drawPage, yearWords, openShareDialog, didHere, drawDays, daysTall, weeks } from './card.js';
-import { inShort, retold } from './year.js';
+import { inShort, retold, tempoOf } from './year.js';
 import { yearPost, pagePost, toX } from './post.js';
 import { LANG, tr } from './words.js';
 import { gatheringOf, loadFaces } from './people.js';
 
-const HOLD = { opening: 3.6, people: 7.6 }, USUAL = 4; // how long a page stays, once it's there
+const SHOW = 2.2, IN = 1.3; // the city as the year left it, before the clock's wound back: how long it's up, and how long the camera takes to get there
+const HOLD = { opening: 3.2, people: 7.6 }, USUAL = 4; // how long a page stays, once it's there
 const TOP = 44, FOOT = 56, NEXT = 56; // the bars over the city, and on the last page the row over the lower one, in pixels (as index.html has them)
 const M = 36, PANEL = 384; // the panel, in its design's units (as card.js has the card's)
 const ARRIVE = 2.4, CHEER = 3.6; // the people: they've all set off by, and the cheer goes round at
@@ -179,6 +180,11 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   // While the clock runs the words stand still: a date ticking over a dozen times a second can't be read,
   // it only flickers. The year goes by on the row of months instead, each filling up as its work is done.
   function tell(page, there, passing) {
+    if (t < lead) {
+      track.hidden = true;
+      const n = year.standing, big = n ? tr(`${n.toLocaleString('en')} building${n === 1 ? '' : 's'}`, `${n.toLocaleString('en')} 栋楼`) : tr('an empty lot', '一片空地');
+      return say(year.going ? tr('as it stands', '现在') : tr(`the end of ${year.year}`, `${year.year} 年底`), big, big, [], 0);
+    }
     const inYear = T => T >= year.from - 1 && T < year.to, within = inYear(from.at) && inYear(to.at), run = there < 0 && passing;
     track.hidden = !(run && within);
     if (run && within) {
@@ -186,7 +192,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
       const now = m + (d.getUTCDate() - 1 + d.getUTCHours() / 24) / new Date(Date.UTC(year.year, m + 1, 0)).getUTCDate();
       line.style.transform = `scaleX(${now / 12})`;
       months.forEach((el, i) => { el.firstChild.style.transform = `scaleY(${unit(now - i)})`; el.classList.toggle('on', now >= i); });
-      return say(tr('the year goes by', '这一年'), `${year.year}`, `${year.year}`, [], 0);
+      return say(to.at < from.at ? tr('winding back', '倒回年初') : tr('the year goes by', '这一年'), `${year.year}`, `${year.year}`, [], 0);
     }
     if (run) return say(to.at < from.at ? tr('winding back to', '倒回') : tr('on the way to', '前往'), `${year.year}`, `${year.year}`, [], 0);
     if (page.id === 'verdict') return say(tr('the whole year', '全年'), ...Array(2).fill(tr(`${year.commits.toLocaleString('en')} commit${year.commits === 1 ? '' : 's'}`, `${year.commits.toLocaleString('en')} 次提交`)), [], 0);
@@ -198,12 +204,14 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
 
   // ---- the telling
   // t: seconds into the page; travel: how many of them it takes to get there
-  let at = -1, t = 0, travel = 0, from = null, to = null, warp = null, gain = 0, curve = ease, done = {}, spun = 0, green = 0;
+  // (lead: how many of those the first page shows the city for, before it sets off)
+  let at = -1, t = 0, travel = 0, lead = 0, from = null, to = null, warp = null, gain = 0, curve = ease, done = {}, spun = 0, green = 0;
   let begin = null, drag = false; // where it all set off from; and someone has hold of the bar
   let shooting = false, far = 0; // the dialog for saving a page is up; the furthest page played
   let paused = false, held = false, ended = false, turns = 0, stopped = 0;
-  // from one time to another, mostly by the calendar and a little by the work done: it lingers where
-  // there's something to see, but never so that the months rush by after
+  // from one time to another, by the calendar and a little by the work done: it lingers where there's
+  // something to see, and goes quicker through the quiet months, but never so that they rush by (tempoOf)
+  const felt = tempoOf(year);
   function warpOf(a, b) {
     const lo = Math.min(a, b), hi = Math.max(a, b), ev = year.times.filter(x => x > lo && x <= hi);
     const rank = x => { let l = 0, h = ev.length; while (l < h) { const m = (l + h) >> 1; if (ev[m] <= x) l = m + 1; else h = m; } return l; };
@@ -212,7 +220,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
       if (!ev.length) return a + (b - a) * k;
       const p = b >= a ? k : 1 - k;
       let l = lo, h = hi;
-      for (let i = 0; i < 40; i++) { const m = (l + h) / 2; if (0.8 * (m - lo) / (hi - lo) + 0.2 * rank(m) / ev.length < p) l = m; else h = m; }
+      for (let i = 0; i < 40; i++) { const m = (l + h) / 2; if (0.8 * (felt(m) - felt(lo)) / (felt(hi) - felt(lo)) + 0.2 * rank(m) / ev.length < p) l = m; else h = m; }
       return h;
     } };
   }
@@ -223,16 +231,19 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     const page = pages[i], first = at < 0 || anew && !i, back = !anew && i < at;
     // (turned while the camera's still on its way, it's already moving: it doesn't stop to set off again)
     curve = !first && !anew && t < travel ? out : ease;
-    from = !anew ? { ...stage.view, at: stage.at } : i ? end(pages[i - 1]) : begin;
-    begin ??= from;
+    begin ??= stage.view;
+    // (it starts with the city as the year left it, and the clock's wound back from there)
+    lead = first && !calm ? SHOW : 0;
+    from = lead ? end({ id: page.id, view: { until: year.to } }) : !anew ? { ...stage.view, at: stage.at } : i ? end(pages[i - 1]) : { ...begin, at: stage.at };
     to = end(page);
     warp = warpOf(from.at, to.at);
     const days = Math.abs(to.at - from.at) / 86400;
-    travel = calm ? 0 : first ? 2.6 : back ? 1.2 : days > 2 ? Math.min(6.4, 2.8 + days / 365 * 5) : Math.abs(Math.log(to.zoom / from.zoom)) < 0.01 ? 0.7 : 1.9; // (nowhere to go: straight to it)
+    travel = calm ? 0 : first ? lead + 2.6 : back ? 1.2 : days > 2 ? Math.min(6.4, 2.8 + Math.abs(felt(to.at) - felt(from.at)) / 365 * 5) : Math.abs(Math.log(to.zoom / from.zoom)) < 0.01 ? 0.7 : 1.9; // (nowhere to go: straight to it)
     gain = first ? 0 : Math.min(0.8, 12 / (warp.n / Math.max(1, travel) || 1)); // (busier: each one dimmer)
     at = i; far = Math.max(far, i); t = 0; done = {}; spun = 0; visit = 0; turns++;
     if (page.id !== 'verdict' || anew) { shownText = ''; words?.canvas.classList.remove('on'); $('.ys-next')?.classList.remove('on'); }
     if (page.id !== 'top') stage.light(null);
+    stage.lower(null);
     stage.finale(null);
     if (!page.view.snow) stage.snow(0);
     if (!page.view.night) stage.night(0);
@@ -251,10 +262,10 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   }
   const once = (what, when, run) => { if (when && !(what in done)) { done[what] = t; run(); } };
   // (in a straight line on the screen: going closer, the place it's going to stays put and grows)
-  function move(e) {
-    const zoom = Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * e), r = from.zoom / to.zoom;
-    const k = Math.abs(r - 1) > 0.05 ? (1 - from.zoom / zoom) / (1 - r) : e;
-    stage.aim(from.center.clone().lerp(to.center, k), zoom);
+  function move(e, a = from, b = to) {
+    const zoom = Math.exp(Math.log(a.zoom) + (Math.log(b.zoom) - Math.log(a.zoom)) * e), r = a.zoom / b.zoom;
+    const k = Math.abs(r - 1) > 0.05 ? (1 - a.zoom / zoom) / (1 - r) : e;
+    stage.aim(a.center.clone().lerp(b.center, k), zoom);
   }
   function frame(dt) {
     if (ended) return;
@@ -264,8 +275,11 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     if (!still && !visit) t += dt;
     stopped = still ? stopped + dt : 0; // (a tap that turns the page isn't a stop)
     if (loud) band?.follow({ key: turns, id: page.id, still: stopped > 0.15, ahead });
-    const k = travel ? unit(t / travel) : 1, there = t - travel, passing = Math.abs(to.at - from.at) > 2 * 86400;
-    if (!still || drag || k >= 1) {
+    const k = travel ? unit((t - lead) / (travel - lead)) : 1, there = t - travel, passing = Math.abs(to.at - from.at) > 2 * 86400;
+    if (t < lead) {
+      if (stage.at !== from.at) stage.clock(from.at);
+      if (!still || drag) move(ease(unit(t / IN)), begin, from);
+    } else if (!still || drag || k >= 1) {
       // (the clock gets there a little before the camera)
       const T = warp.at((curve === ease ? steady : curve)(unit(k / 0.92)));
       if (T !== stage.at) stage.clock(T, to.at > from.at && !drag ? gain : 0);
@@ -273,12 +287,16 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     }
     // (what kind of year it was, acted out: see main.js's lastView)
     once('finale', (page.view.cranes || page.view.works) && (calm || there >= 0), () => stage.finale(page.view, calm));
+    // (whatever stands in front of what it's about goes down out of the way)
+    once('lower', page.view.low && (page.id === 'top' ? k > 0.55 : there >= 0 || calm), () => stage.lower(page.view.low));
     once('light', page.id === 'top' ? k > 0.55 : page.view.lit && there >= 0, () => stage.light(page.view.lit, page.id === 'top' ? 0 : 1.3));
     // night falls on the page about working after midnight, and it snows on the one about nobody coming
     // (once the clock's about there: neither goes with a year flying past)
     once('weather', (page.view.night || page.view.snow) && (there >= -0.8 || calm) && (calm || !page.view.wakes), () => { stage.night(page.view.night); stage.snow(page.view.snow); });
     // (round the clock: once, all the way round, held when the page is; not till a night before it's over)
-    if (page.view.turn && (calm || there >= -0.7 && spun <= TURN && (spun || !stage.dark))) { if (!still) spun += dt; stage.turn(page.view.turn, calm ? null : unit(spun / TURN)); }
+    // (on the last page it stops there, with the evening halfway across the city)
+    if (page.view.turn && page.id === 'verdict') { if (calm || there >= -0.8 && (spun || !stage.dark)) { if (!still) spun += dt; stage.turn(page.view.turn, calm ? null : ease(unit(spun / 2.6)), true); } }
+    else if (page.view.turn && (calm || there >= -0.7 && spun <= TURN && (spun || !stage.dark))) { if (!still) spun += dt; stage.turn(page.view.turn, calm ? null : unit(spun / TURN)); }
     // (back to life: a winter's night with nobody up; the lights go on, day breaks and it thaws)
     if (page.view.wakes && !calm) {
       once('asleep', there >= -1, () => { stage.snow(1, 1.4); stage.night(1, 1.4, 0); });
@@ -524,5 +542,10 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     if ('light' in done && pages[at].view.lit) stage.light(pages[at].view.lit);
     write();
   }
-  return { renamed() { if (!ended && !words?.canvas.classList.contains('on')) write(); }, recount };
+  // (look: the last page's view, which goes by the name; unless that page is up)
+  return { renamed(look) {
+    if (ended || words?.canvas.classList.contains('on')) return;
+    if (pages[at].id !== 'verdict') { year.view = pages.at(-1).view = look; year.lit = !!look.lit; }
+    write();
+  }, recount };
 }

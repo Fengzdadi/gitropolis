@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { scanRepo, githubLogins } from '../src/scan.mjs';
 import { crowdOf } from '../web/people.js';
-import { yearsOf, yearOf, pagesOf, defaultYear } from '../web/year.js';
+import { yearsOf, yearOf, pagesOf, defaultYear, tempoOf } from '../web/year.js';
 
 const DAY = 86400;
 let zone = '+0000'; // (the author's clock)
@@ -486,9 +486,24 @@ check('what sets a year apart: round the clock, by weekday, over New Year, in fe
       [far.years[2022].round.join(' '), '24 60 240'], [far.years[2022].moved, undefined],
       [v.traits.map(t => t.id).join(' '), 'eve weekday'], [v.name, 'worked through New Year'],
       [z.traits[0].id, 'round'], [pagesOf(z, 'far').find(p => p.id === 'round').share, 0.25], // (as many lights on as the six quietest hours had of the work)
-      [z.name, 'somebody is always up'],
+      [z.name, 'somebody is always up'], [z.by.join(' '), 'round'], [z.facts[0].share, 0.25], // (which the last page goes by)
     ];
   } finally { clock = saved; zone = '+0000'; }
+});
+
+check('a year played back goes quicker through its quiet months, but never rushes them', async () => {
+  const DAY = 86400, from = Date.UTC(2023, 0, 1) / 1000, to = Date.UTC(2024, 0, 1) / 1000, day = d => from + d * DAY;
+  const every = (a, b, k = 1) => Array.from({ length: Math.floor((b - a) / k) }, (_, i) => day(a + i * k) + 3600);
+  const late = tempoOf({ from, to, times: every(240, 365), moves: every(240, 365).map(t => [t, 1]) }), even = tempoOf({ from, to, times: every(0, 365), moves: [] });
+  const pace = (f, d) => f(day(d + 1)) - f(day(d)), each = Array.from({ length: 365 }, (_, d) => pace(late, d));
+  return [
+    [pace(late, 60).toFixed(2), '0.30'], [pace(late, 320).toFixed(2), '1.00'],
+    // (nowhere quicker than that, nor slower than by the calendar, and no jump from one day to the next)
+    [Math.min(...each) >= 0.299 && Math.max(...each) <= 1.001, true], [each.every((p, d) => !d || Math.abs(p - each[d - 1]) < 0.08), true],
+    [pace(even, 180).toFixed(2), '1.00'], [even(day(-3)), -3], [(late(day(368)) - late(to)).toFixed(3), '3.000'],
+    // a year with nothing at all in it still goes by
+    [pace(tempoOf({ from, to, times: [], moves: [] }), 100).toFixed(2), '0.30'],
+  ];
 });
 
 check('a file there before the commits read has no builder', async () => {

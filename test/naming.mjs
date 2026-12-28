@@ -53,6 +53,7 @@ const checks = [
   ['somebody by name, in Chinese', wrong('the night town', '林小满的夜晚', 'night'), 'a person by name'],
   ['the numbers stay the scan\'s', given.proof, '46% of commits came after midnight'],
   ['in Chinese', inShort(given, 'zh'), '半夜开张的游乐园（46% 的提交在半夜）。建城第一年：从一片空地到 2 栋楼'],
+  ['what it rests on is what the last page shows', given.by.join(' '), 'night'],
   ['a name whose fact is gone is not used', called(v, other).name, v.name],
   ['a year over keeps its name', keeps(good, at(2025, 2, 1), at(2027, 6, 1)), true],
   ['unless what it rests on went', keeps(other, at(2025, 2, 1), at(2025, 2, 2)), false],
