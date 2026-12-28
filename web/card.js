@@ -4,9 +4,10 @@
 // The city is rendered off screen at art resolution and every art pixel becomes a 2×2 block, so the
 // pixels survive a social network's JPEG recompression and stay crisp on phone screens.
 import { canvasPNG } from './png.js';
-import { fileName, inShort, wordsOf } from './year.js';
+import { fileName, wordsOf } from './year.js';
+import { yearPost, personPost, cityPost, fits, toX } from './post.js';
 import { nth } from './nth.js';
-import { tr } from './words.js';
+import { LANG, tr } from './words.js';
 import { loadFace, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 
 const INK = '#14121c', SOFT = '#4a4458', PAPER = '#f2efe9', ACCENT = '#c0413b', BAR_OFF = '#cdc8d2';
@@ -687,7 +688,7 @@ export async function filmCity(kind, format, info, stage, { people = false, prog
 const KINDS = { png: tr('image', '图片'), year: 'year', gif: 'GIF', mp4: tr('video', '视频'), badge: tr('README badge', 'README 徽章') };
 // (moment: opened from a year in review as it plays, it's about the pages played so far instead, one picture
 // each: { at: which, pages: [{ i, label, thumb, asIs }] (thumb: a canvas; asIs: it comes in one shape and size), draw(i, format, k, who), who(i): whose name
-// can be on it (or null), name(i, format), said(i), shown(): the first is up, closed() })
+// can be on it (or null), name(i, format), said(i) (lines, see post.js), shown(): the first is up, closed() })
 const BADGES = [['', tr('shields style', 'shields 风格')], ['pixel', tr('pixel', '像素')], ['card', tr('info card', '信息卡')]];
 export function openShareDialog({ info, capture, stage, link, filename, badge, year, named, play, moment }) {
   document.getElementById('card-dialog')?.remove();
@@ -707,7 +708,8 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
       <label class="card-hd card-who" hidden><input type="checkbox" data-o="who" checked> <span></span></label>
       <label class="card-hd card-film"><input type="checkbox" data-o="people" checked> ${tr('who joined', '显示建造者')}</label>
       <button data-a="play" hidden>${tr('▶ page by page', '▶ 逐页播放')}</button><button data-a="download">${tr('download', '下载')}</button><button data-a="copy">${tr('copy image', '复制图片')}</button>
-      <button data-a="share" hidden>${tr('share…', '分享…')}</button><button data-a="link">${tr('copy link', '复制链接')}</button>
+      <button data-a="x">${tr('post on X', '发到 X')}</button><button data-a="share" hidden>${tr('share…', '分享…')}</button><button data-a="link">${tr('copy link', '复制链接')}</button>
+      <small class="card-note"></small>
     </div></div>`;
   document.body.append(box);
   const $ = s => box.querySelector(s), img = $('img'), video = $('video'), status = $('.card-view span');
@@ -747,7 +749,7 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     const mine = ++job;
     const isBadge = kind === 'badge';
     const asIs = !!moment?.pages.find(p => p.i === page)?.asIs;
-    $('.card-formats').hidden = isBadge || asIs; $('.card-badges').hidden = !isBadge;
+    $('.card-formats').hidden = isBadge || asIs; $('.card-badges').hidden = !isBadge; $('[data-a=x]').hidden = $('.card-note').hidden = isBadge;
     for (const sel of ['[data-a=download]', '[data-a=share]']) $(sel).hidden = isBadge || (sel === '[data-a=share]' && $(sel).hidden);
     if (isBadge) {
       box.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
@@ -762,6 +764,9 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     // (a picture's options, and a film's: who joined, when the city has more than one person to show)
     box.querySelectorAll('.card-hd').forEach(l => { l.hidden = l.classList.contains('card-film') ? still() || !info.crowd || !!info.person : !still() || kind !== 'png' && !!l.querySelector('[data-o=full]'); });
     if (asIs) $('[data-o=hd]').parentElement.hidden = true;
+    // (X takes no picture from another page: this one's copied on the way there, and a film can't be)
+    $('.card-note').textContent = still() ? tr('post on X copies this picture too: paste it there to add it', '点“发到 X”会顺便复制这张图，到那边粘贴就能附上')
+      : tr("X can't be handed a film: download it, then add it there", 'X 不能自动带上动图和视频，先下载，再到那边添加');
     const whose = moment?.who(page);
     $('.card-who').hidden = !whose; if (whose) $('.card-who span').textContent = tr(`${whose}'s sign`, `${whose} 的名牌`);
     $('[data-a=copy]').hidden = !still();
@@ -810,12 +815,20 @@ export function openShareDialog({ info, capture, stage, link, filename, badge, y
     try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); flash(e.target, tr('copied', '已复制')); }
     catch { flash(e.target, tr("can't copy here", '这里不能复制')); }
   };
-  $('[data-a=share]').onclick = async () => {
+  const said = () => {
     const repo = `${info.owner ? `${info.owner}/` : ''}${info.repo}`, p = info.person;
-    const said = moment ? moment.said(page) : kind === 'year' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`)
-      : p ? tr(`${p.name} ${p.verb} ${p.n} of the ${p.of} buildings in ${repo}`, `${repo} 的 ${p.of} 栋楼里，有 ${p.n} 栋${p.most ? `数 ${p.name} 提交最多` : `是 ${p.name} 盖的`}`)
-      : tr(`${repo} is built like ${info.phrase}`, `${repo} 建得像${info.phrase}`);
-    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: said, url: linkNow() }); }
+    return moment ? moment.said(page) : kind === 'year' ? yearPost(year, repo, LANG) : p ? personPost(p, repo, LANG) : cityPost(info, repo, LANG);
+  };
+  // (a browser may stop a page from opening another once it has waited for the copying: pressed again, there's
+  // nothing left to wait for)
+  let copied = null;
+  $('[data-a=x]').onclick = async e => {
+    const b = e.currentTarget;
+    if (still() && blob && copied !== blob) { copied = blob; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); } catch { /* the link has a picture of its own */ } }
+    if (!toX(said(), linkNow())) flash(b, tr('press again', '再点一下'));
+  };
+  $('[data-a=share]').onclick = async () => {
+    try { await navigator.share({ files: [new File([blob], name(), { type: blob.type })], text: fits(said()), url: linkNow() }); }
     catch { /* cancelled */ }
   };
   box.querySelectorAll('[data-md]').forEach(b => {

@@ -9,7 +9,8 @@
 import { notable } from './titles.js';
 import { drawPage, yearWords, openShareDialog, didHere, drawDays, daysTall, weeks } from './card.js';
 import { inShort, retold } from './year.js';
-import { tr } from './words.js';
+import { yearPost, pagePost, toX } from './post.js';
+import { LANG, tr } from './words.js';
 import { gatheringOf, loadFaces } from './people.js';
 
 const HOLD = { opening: 3.6, people: 7.6 }, USUAL = 4; // how long a page stays, once it's there
@@ -70,7 +71,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     <div class="ys-panel" aria-hidden="true"><div class="ys-in"><p class="ys-head"></p><p class="ys-kick"></p><p class="ys-big"></p><div class="ys-track" hidden><div class="ys-months">${year.months.map((n, i) => `<div><i style="height:${n ? Math.max(6, n / Math.max(...year.months) * 100) : 0}%"></i><span>${tr('JFMAMJJASOND'[i], i + 1)}</span></div>`).join('')}</div><b></b></div><div class="ys-lines"></div><canvas class="ys-days" hidden></canvas></div></div>
     <button class="ys-go back" aria-label="${tr('Previous page', '上一页')}"></button><button class="ys-go" aria-label="${tr('Next page', '下一页')}"></button>
     ${next ? `<form class="ys-next"><label for="ys-repo">${tr('and yours?', '你的仓库呢？')}</label><input id="ys-repo" placeholder="owner/repo" autocomplete="off" autocapitalize="off" spellcheck="false"><button>${tr('play it', '看回顾')}</button></form>` : ''}
-    <div class="ys-foot"><button data-a="save">${tr('save this page', '保存这一页')}</button><button data-a="link">${tr('copy link', '复制链接')}</button></div>
+    <div class="ys-foot"><button data-a="save">${tr('save this page', '保存这一页')}</button><button data-a="x">${tr('post on X', '发到 X')}</button><button data-a="link">${tr('copy link', '复制链接')}</button></div>
     <div class="ys-say" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>`;
   document.body.append(box);
   const $ = s => box.querySelector(s), bars = [...box.querySelectorAll('.ys-bars b')], strip = $('.ys-bars'), knob = $('.ys-bars u'), panel = $('.ys-panel'), cal = $('.ys-days'), lawn = $('.ys-lawn'), lg = lawn.getContext('2d'), sign = $('.ys-name');
@@ -473,19 +474,20 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     shooting = true;
     look = () => { if (!ended) offer(seen()); };
   }
+  const repo = `${year.owner ? `${year.owner}/` : ''}${year.repo}`;
   function offer(now) {
-    const repo = `${year.owner ? `${year.owner}/` : ''}${year.repo}`;
     openShareDialog({ info: { owner: year.owner, repo: year.repo }, year, link: year.link, filename, moment: {
       at: NOW, draw: async (i, ...how) => i === NOW ? now : picture(i, ...how), shown: fill,
       pages: [{ i: NOW, label: tr('as you see it', '当前画面'), thumb: small(now), asIs: true }].concat(pages.slice(0, far + 1).map((p, i) => ({ i, label: p.id === 'verdict' ? tr('the whole year', '全年') : p.kicker, thumb: shots[i] }))),
       who: i => pages[i]?.id === 'people' && friend >= 0 ? year.folk[friend].name : null,
       name: (i, format) => i === NOW ? `${filename}-${year.year}-${at + 1}-${pages[at].id}.png` : `${filename}-${year.year}-${i + 1}-${pages[i].id}-${format}.png`,
-      said: i => { const p = pages[i === NOW ? at : i]; return p.id === 'verdict' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`) : tr(`${year.year} in ${repo}, ${p.kicker}: ${p.big}`, `${repo} 的 ${year.year}，${p.kicker}：${p.big}`); },
+      said: i => { const p = pages[i === NOW ? at : i]; return p.id === 'verdict' ? yearPost(year, repo, LANG) : pagePost(p, year.year, repo, LANG); },
       closed: () => { shooting = false; if (later) { recount(later); later = null; loadFaces(year.folk).catch(() => {}); } if (!ended) box.focus(); },
     } });
   }
   const flash = (b, msg) => { b.dataset.was ??= b.textContent; b.textContent = msg; clearTimeout(b.timer); b.timer = setTimeout(() => { b.textContent = b.dataset.was; }, 1600); };
   $('[data-a=save]').onclick = shoot;
+  $('[data-a=x]').onclick = e => { setPaused(true); if (!toX(yearPost(year, repo, LANG), year.link)) flash(e.currentTarget, tr('press again', '再点一下')); };
   $('[data-a=link]').onclick = async e => {
     setPaused(true);
     const b = e.currentTarget;
