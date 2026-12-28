@@ -32,6 +32,9 @@ const MOST = [
   ['desert', 0, 5, (k, b) => list(k, i => F(`${b}${i}.js`, b, { born: b * YEAR + i })), k => `${k} of their buildings went up within 24 hours`],
   ['desert', 1, 5, (k, b) => list(k, i => F(`${b}${i}.js`, b, { born: END - 29 * DAY })), k => `built ${k} of the buildings of the last 30 days`],
   ['desert', 2, 3, (k, b) => list(k, i => F(`${b}x${i}/a.js`, b)), k => `the first to build in ${k} folders`],
+  ['shenzhen', 0, 8, (k, b) => list(k, i => F(`${b}${i}.js`, b, { born: b * YEAR + i * DAY / 8 })), k => `${k} of their buildings went up within 7 days`],
+  ['shenzhen', 1, 5, (k, b) => [...list(k, i => F(`${b}${i}.js`, b, { last: END - 6 * DAY })), F(`${b}.js`, b, { last: END - 7 * DAY })], k => `${k} of their buildings were worked on in the last 7 days`],
+  ['shenzhen', 2, 3, (k, b) => [...list(k, i => F(`${b}${i}.js`, b, { born: 6 * DAY })), F(`${b}.js`, b, { born: 7 * DAY })], k => `built ${k} of the buildings from the first 7 days`],
   ['industrial', 0, 500, (k, b) => [F(`${b}.c`, b, { lang: 'c', loc: k })], k => `their C and C++ buildings now come to ${k} lines`],
   ['industrial', 1, 2, (k, b) => list(k, i => F(`${b}${i}.hpp`, b, { lang: 'cpp' })), k => `built ${k} header files`],
   ['science', 0, 2, (k, b) => list(k, i => F(`${b}${i}.py`, b, { g: 'ml' })), k => `built ${k} buildings that train or run models`],
@@ -122,6 +125,7 @@ is('paris', 1, stays([[0, YEAR], [0, YEAR], [0, 4 * YEAR], undefined], { years: 
 is('paris', 1, stays([[0, YEAR], [0, YEAR], [0, 4 * YEAR], undefined], { years: { 1971: { w: [DI] } } }), 'Cy: commits from 1970-01 to 1973-12, a longer time than anyone', "the longest time in Paris, when nobody's can have been longer");
 is('desert', 2, city([...list(3, i => F(`x${i}/a.js`, CY))], { gone: [F('x0/old.js', DI, { born: YEAR })] }), '', 'the first in three folders, but for a building since torn down');
 is('desert', 0, city([...list(4, i => F(`${i}.js`, CY, { born: i })), F('z.js', CY, { born: DAY })]), '', 'five buildings in a day and a second');
+is('shenzhen', 0, city([...list(7, i => F(`${i}.js`, CY, { born: i })), F('z.js', CY, { born: 7 * DAY })]), '', 'eight buildings in a week and a second');
 is('mountain', 0, city(list(3, i => F(`a/b/c/${i}.js`, CY))), '', 'the highest camp, where nothing is high');
 is('mountain', 2, city(list(4, i => F(`a/b/c/d/${i}.js`, CY))), '', 'above the clouds with four buildings');
 is('barcelona', 0, city(list(9, i => F(`${i}.js`, CY))), '', 'the cornice line of nine buildings');

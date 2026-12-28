@@ -67,6 +67,8 @@ If your change is meant to move a repo, run `npm test -- --update`, read the sna
 
 `npm test` first checks that `web/index.html` preloads every module the page imports. If you add or remove an import, `node test/preload.mjs --print` gives the list to paste in.
 
+`test/classify.mjs` tries the marks a young repo has to reach to be an overnight city or a desert boomtown. Move one in `src/classify.mjs` and it moves here too.
+
 `test/layout.mjs` plans every snapshot city as each kind of city, with the deleted files the page would add, and checks that they get lots of their own and take nothing from the files that are there: no deleted README becomes the city hall, no landmark moves, no district named only for deleted files. A planner change that fails it is handing a deleted file something only a living one should have.
 
 `test/people.mjs` checks that a film's name signs stay clear of each other, of the districts' signs and of the title, and that everyone in the crowd carries what goes with what they did. `test/specials.mjs` gives every one of the cities' own titles its mark, and one short of it: a title added there needs its line in the test.

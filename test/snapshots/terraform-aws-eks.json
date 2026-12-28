@@ -10,7 +10,7 @@
     "score": 1,
     "reasons": ["100% of it is infrastructure: Terraform","88 cargo manifests on the quays"],
     "runnerUp": "manhattan",
-    "ranking": [["port",1],["manhattan",0.78],["venice",0.73],["paris",0.57],["la",0.44],["barcelona",0.35],["tokyo",0.26],["farm",0],["desert",0],["capital",0],["mountain",0],["university",0],["industrial",0],["themepark",0],["resort",0],["science",0],["smalltown",0],["hongkong",0]],
+    "ranking": [["port",1],["manhattan",0.78],["venice",0.73],["paris",0.57],["la",0.44],["barcelona",0.35],["tokyo",0.26],["farm",0],["desert",0],["shenzhen",0],["capital",0],["mountain",0],["university",0],["industrial",0],["themepark",0],["resort",0],["science",0],["smalltown",0],["hongkong",0]],
     "states": [],
     "chip": false,
     "metrics": {
@@ -42,6 +42,7 @@
       "totalFiles": 94,
       "history": true,
       "ageYears": 8.336243884199051,
+      "filesPerWeek": 0.1011556348579295,
       "commitsPerWeek": 1.209269634892521,
       "staleShare": 0.20454545454545456,
       "foundingShare": 0.6590909090909091,

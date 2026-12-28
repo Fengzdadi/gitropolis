@@ -10,7 +10,7 @@
     "score": 0.51,
     "reasons": ["73% of the code trains or runs models"],
     "runnerUp": "smalltown",
-    "ranking": [["smalltown",1],["manhattan",0.71],["la",0.64],["science",0.51],["paris",0.5],["venice",0.43],["tokyo",0.25],["desert",0.23],["barcelona",0.08],["farm",0],["capital",0],["mountain",0],["university",0],["port",0],["industrial",0],["themepark",0],["resort",0],["hongkong",0]],
+    "ranking": [["smalltown",1],["manhattan",0.71],["la",0.64],["science",0.51],["paris",0.5],["venice",0.43],["tokyo",0.25],["desert",0.23],["barcelona",0.08],["farm",0],["shenzhen",0],["capital",0],["mountain",0],["university",0],["port",0],["industrial",0],["themepark",0],["resort",0],["hongkong",0]],
     "states": [{"id":"ghost","reason":"ghost town: no commits for 2.1 years"}],
     "chip": false,
     "metrics": {
@@ -42,6 +42,7 @@
       "totalFiles": 15,
       "history": true,
       "ageYears": 1.9501042221208202,
+      "filesPerWeek": 0.1474148557743392,
       "commitsPerWeek": 1.09086993273011,
       "staleShare": 0,
       "foundingShare": 1,

@@ -14,7 +14,7 @@
     "score": 1,
     "reasons": ["made with LÖVE: 56 rides, stalls and shows"],
     "runnerUp": "la",
-    "ranking": [["themepark",1],["la",0.56],["manhattan",0.48],["venice",0.43],["desert",0.33],["tokyo",0.25],["barcelona",0.24],["industrial",0.05],["hongkong",0.03],["paris",0],["farm",0],["capital",0],["mountain",0],["university",0],["port",0],["resort",0],["science",0],["smalltown",0]],
+    "ranking": [["themepark",1],["la",0.56],["manhattan",0.48],["venice",0.43],["desert",0.33],["tokyo",0.25],["barcelona",0.24],["industrial",0.05],["hongkong",0.03],["paris",0],["farm",0],["shenzhen",0],["capital",0],["mountain",0],["university",0],["port",0],["resort",0],["science",0],["smalltown",0]],
     "states": [{"id":"ghost","reason":"ghost town: no commits for 4.6 years"}],
     "chip": false,
     "metrics": {
@@ -46,6 +46,7 @@
       "totalFiles": 58,
       "history": true,
       "ageYears": 1.310410614241894,
+      "filesPerWeek": 0.8482588644313622,
       "commitsPerWeek": 1.5210158948424426,
       "staleShare": 0,
       "foundingShare": 1,

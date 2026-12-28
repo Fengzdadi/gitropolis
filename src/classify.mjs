@@ -231,6 +231,7 @@ export function cityMetrics(city, now = Date.now() / 1000) {
     totalFiles: codeIdx.length,
     history,
     ageYears: history ? span / YEAR : 0,
+    filesPerWeek: history ? n / Math.max(1, span / (7 * 86400)) : 0,
     commitsPerWeek: commitCount / Math.max(1, seen / (7 * 86400)),
     idleYears: history ? Math.max(0, (now - end) / YEAR) : 0,
     staleShare: F.filter(f => end - f.last > 2 * YEAR).length / Math.max(1, n),
@@ -262,6 +263,11 @@ export function cityMetrics(city, now = Date.now() / 1000) {
   };
 }
 
+// Built overnight: a big city out of nothing in under two years, like the desert's, but by 20 buildings a
+// week or more, all the way from its first commit. (By buildings and not by commits: a team that squashes
+// its branches puts up a street with each)
+const overnight = m => m.ageYears < 2 && m.commitsPerWeek >= 15 && m.files >= 150 && m.filesPerWeek >= 20;
+
 // Each archetype: a list of [score 0..1, reason] terms; the city's score is their mean.
 export const ARCHETYPES = {
   farm: m => [
@@ -273,6 +279,14 @@ export const ARCHETYPES = {
     [ramp(m.commitsPerWeek, 15, 80), `${Math.round(m.commitsPerWeek)} commits a week: towers going up faster than the roads`],
     [ramp(m.files, 150, 1500), `${m.files.toLocaleString()} buildings out of the sand`],
   ],
+  shenzhen: m => {
+    const on = overnight(m) ? 1 : 0, months = Math.max(1, Math.round(m.ageYears * 12)); // (nowhere else is one by degrees)
+    return [
+      [on * ramp(m.filesPerWeek, 0, 40), `about ${Math.round(m.filesPerWeek)} new buildings a week, from its first day to now`],
+      [on * ramp(m.files, 0, 300), `${m.files.toLocaleString()} buildings where there was a fishing village`],
+      [on * (1 - ramp(m.ageYears, 1.5, 3)), `only ${months} month${months === 1 ? '' : 's'} old`],
+    ];
+  },
   capital: m => {
     // the plan only counts if it holds: any package cycle and it's not a planned city
     const clean = m.pkgEdges >= 20 ? ramp(m.pkgAcyclic, 0.9, 1) : 0;
@@ -364,7 +378,7 @@ const STATES = {
 };
 
 export const CITY_NAMES = {
-  farm: 'Farm Village', desert: 'Desert Boomtown', industrial: 'Factory Town', science: 'Science Park', themepark: 'Theme Park', resort: 'Seaside Resort', capital: 'Planned Capital', mountain: 'Mountain City', university: 'University Town', port: 'Port City', smalltown: 'Small Town', manhattan: 'Manhattan', hongkong: 'Hong Kong', tokyo: 'Tokyo',
+  farm: 'Farm Village', desert: 'Desert Boomtown', shenzhen: 'Overnight City', industrial: 'Factory Town', science: 'Science Park', themepark: 'Theme Park', resort: 'Seaside Resort', capital: 'Planned Capital', mountain: 'Mountain City', university: 'University Town', port: 'Port City', smalltown: 'Small Town', manhattan: 'Manhattan', hongkong: 'Hong Kong', tokyo: 'Tokyo',
   la: 'Los Angeles', paris: 'Paris', venice: 'Venice', barcelona: 'Barcelona',
 };
 
@@ -384,6 +398,7 @@ export function classify(city) {
     : m.app.length && m.appShare >= 0.4 && m.files >= 10 ? scored.find(s => s.id === 'resort')
     : m.mlShare >= 0.35 && m.mlFiles >= 3 ? scored.find(s => s.id === 'science')
     : m.cShare >= 0.6 && m.files >= 20 ? scored.find(s => s.id === 'industrial')
+    : overnight(m) ? scored.find(s => s.id === 'shenzhen')
     // a big city out of nothing in under two years is a boomtown, whatever its streets look like
     : m.ageYears < 2 && m.commitsPerWeek >= 15 && m.files >= 150 ? scored.find(s => s.id === 'desert')
     : m.files < 15 ? scored.find(s => s.id === 'smalltown') : scored[0];

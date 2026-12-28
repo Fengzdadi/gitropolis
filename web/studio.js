@@ -5,7 +5,7 @@
 //   chip      — the easter egg: a circuit board, its parts from chip.js (passed in as ctx.chip)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildingGeometry, shipGeometry } from './buildings.js';
+import { buildingGeometry, sampanGeometry, shipGeometry } from './buildings.js';
 import { buildingSpecs, buildCityMesh } from './architecture.js';
 import { addGroundDetail, addGrowth, LAND_LEAD, LAND_RISE, landOpens } from './surfaces.js';
 import { buildStreets, buildTraffic } from './streets.js';
@@ -20,7 +20,7 @@ export const STYLES = {
     hemi: { sky: '#f6f3ee', ground: '#a69d90', intensity: 1.25 },
     heightScale: 0.42, maxHeight: 4.5,
     building: '#f1ede6', buildingJitter: 0.035, ground: '#d8d1c5', plate: '#e4ded4', roughness: 0.92,
-    rail: '#8f877c', water: '#b7c2c3', land: '#ddd6ca', yard: '#c9c4b8', dirt: '#c8b48f', sand: '#e6d8b5', dune: '#d6c49c', cliff: '#cbbfae', plaza: '#ece7de', park: '#c6cab0', lawn: '#d4d4bf', hill: '#d9d1c4', road: '#c9c1b4', wall: '#d3cbbd',
+    rail: '#8f877c', water: '#b7c2c3', land: '#ddd6ca', yard: '#c9c4b8', dirt: '#c8b48f', earth: '#d9b59c', sand: '#e6d8b5', dune: '#d6c49c', cliff: '#cbbfae', plaza: '#ece7de', park: '#c6cab0', lawn: '#d4d4bf', hill: '#d9d1c4', road: '#c9c1b4', wall: '#d3cbbd',
     windows: 0, accent: '#d8452b', edges: { color: '#2a2724', opacity: 0.07 },
     toneMapping: THREE.NeutralToneMapping, exposure: 1.15, bloom: null,
     ink: '#2a2724', inkSoft: 'rgba(42,39,36,.55)', font: "'Instrument Serif', Georgia, serif", labelCase: 'none',
@@ -28,7 +28,7 @@ export const STYLES = {
   plan: {
     background: '#f1ede4', fog: null, flat: true,
     building: '#1c1b1a', buildingJitter: 0, ground: '#f1ede4', plate: '#e7e2d7',
-    rail: '#2f5d7c', water: '#dce3e3', land: '#f1ede4', yard: '#e4e0d6', dirt: '#e0d2b6', sand: '#f1e7d0', dune: '#e6d9bc', cliff: '#ddd5c6', plaza: '#ece8df', park: '#e1e3d0', lawn: '#ebebdf', hill: '#e4dfd4', road: '#ddd7cb', wall: '#6b655c',
+    rail: '#2f5d7c', water: '#dce3e3', land: '#f1ede4', yard: '#e4e0d6', dirt: '#e0d2b6', earth: '#e8d3c2', sand: '#f1e7d0', dune: '#e6d9bc', cliff: '#ddd5c6', plaza: '#ece8df', park: '#e1e3d0', lawn: '#ebebdf', hill: '#e4dfd4', road: '#ddd7cb', wall: '#6b655c',
     windows: 0, accent: '#d23c2a', edges: { color: '#d23c2a', opacity: 0.22 },
     toneMapping: THREE.NoToneMapping, exposure: 1.0, bloom: null,
     ink: '#1c1b1a', inkSoft: 'rgba(28,27,26,.55)', font: "'Instrument Serif', Georgia, serif", labelCase: 'upper',
@@ -38,7 +38,7 @@ export const STYLES = {
     sun: { color: '#fff4e0', intensity: 2.6, elevation: 50, azimuth: 75 },
     hemi: { sky: '#c4e4ee', ground: '#61944a', intensity: 1.0 },
     building: '#bdb293', buildingJitter: 0.06, ground: '#61944a', plate: '#cdc8d2', roughness: 1,
-    rail: '#4a4458', water: '#2f6188', land: '#61944a', yard: '#9c97a8', dirt: '#968a6e', sand: '#dccfa4', dune: '#bdb293', cliff: '#968a6e', plaza: '#e0d7b8', park: '#3d6b36', lawn: '#93bf62', hill: '#3d6b36', road: '#6e6880', wall: '#968a6e',
+    rail: '#4a4458', water: '#2f6188', land: '#61944a', yard: '#9c97a8', dirt: '#968a6e', earth: '#a8604a', sand: '#dccfa4', dune: '#bdb293', cliff: '#968a6e', plaza: '#e0d7b8', park: '#3d6b36', lawn: '#93bf62', hill: '#3d6b36', road: '#6e6880', wall: '#968a6e',
     windows: 0, accent: '#c0413b', edges: null,
     toneMapping: THREE.NoToneMapping, exposure: 1.0, bloom: null,
     ink: '#14121c', inkSoft: 'rgba(20,18,28,.7)', font: "'Pixelify Sans', monospace", uiFont: "'Pixelify Sans', monospace", labelCase: 'none',
@@ -49,7 +49,7 @@ export const STYLES = {
     hemi: { sky: '#56607e', ground: '#17151a', intensity: 1.15 },
     heightScale: 0.55, maxHeight: 6,
     building: '#3d4049', buildingJitter: 0.04, ground: '#14161c', plate: '#24262e', roughness: 0.8,
-    rail: '#6d6050', water: '#0b1626', land: '#1c1e25', yard: '#25272e', dirt: '#2a241c', sand: '#2a2620', dune: '#221f1a', cliff: '#1d1f25', plaza: '#2d2f37', park: '#18211a', lawn: '#1b211d', hill: '#15161c', road: '#0e0f13', wall: '#3a3833',
+    rail: '#6d6050', water: '#0b1626', land: '#1c1e25', yard: '#25272e', dirt: '#2a241c', earth: '#33241c', sand: '#2a2620', dune: '#221f1a', cliff: '#1d1f25', plaza: '#2d2f37', park: '#18211a', lawn: '#1b211d', hill: '#15161c', road: '#0e0f13', wall: '#3a3833',
     windows: 1, windowColor: '#ffc27a', accent: '#ffc27a', edges: { color: '#ffc27a', opacity: 0.018 }, hubEdgeBoost: 3,
     toneMapping: THREE.ACESFilmicToneMapping, exposure: 1.1, bloom: { strength: 0.35, radius: 0.4, threshold: 0.85 },
     ink: '#e8e2d6', inkSoft: 'rgba(232,226,214,.55)', font: "'Instrument Serif', Georgia, serif", labelCase: 'none',
@@ -59,7 +59,7 @@ export const STYLES = {
     sun: { color: '#fff6e8', intensity: 2.6, elevation: 55, azimuth: 130 },
     hemi: { sky: '#dfe9e1', ground: '#0b2a1a', intensity: 0.9 },
     building: '#1c1c1f', buildingJitter: 0.03, ground: '#0e4a2b', plate: '#13583a', roughness: 0.5,
-    rail: '#b9bcc2', water: '#121514', land: '#0e4a2b', yard: '#13583a', dirt: '#8a6136', sand: '#13583a', dune: '#10502f', cliff: '#0c3f25', plaza: '#13583a', park: '#13583a', lawn: '#10502f', hill: '#141416', road: '#c8803f',
+    rail: '#b9bcc2', water: '#121514', land: '#0e4a2b', yard: '#13583a', dirt: '#8a6136', earth: '#6b4a24', sand: '#13583a', dune: '#10502f', cliff: '#0c3f25', plaza: '#13583a', park: '#13583a', lawn: '#10502f', hill: '#141416', road: '#c8803f',
     copper: '#c8803f', leads: '#c9ccd2', silk: '#ecebe2',
     windows: 0, accent: '#d6a648', edges: null,
     toneMapping: THREE.ACESFilmicToneMapping, exposure: 1.05, bloom: null,
@@ -118,7 +118,7 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
   if (layout.groundIsWater) add(slab([...layout.land, ...layout.shore], 0, S.chip ? landTop + plateStep * 0.92 : landTop), S.land, 'grass-or-street');
   // lakes and rivers; on a city whose ground is the sea, they're pools sitting on the land
   if (layout.water.length) add(slab(layout.water, layout.groundIsWater ? landTop : 0, plateStep * 0.05), S.water, 'water');
-  const colors = { block: S.plate, park: S.park, plaza: S.plaza, lawn: S.lawn, yard: S.yard, beach: S.sand };
+  const colors = { block: S.plate, park: S.park, plaza: S.plaza, lawn: S.lawn, yard: S.yard, beach: S.sand, earth: S.earth };
   // terraces (a mountain city): rock cliffs up to each terrace, its surface laid on top
   const raised = layout.blocks.filter(b => b.h > 0);
   if (raised.length) add(slabEach(raised.map(b => [b.poly, landTop, b.h, opensAt(b)])), S.cliff || S.plate);
@@ -131,7 +131,7 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
     const depth = type === 'park' ? plateStep * 1.4 : plateStep;
     // each block rises from its own base (a terrace from its cliff top) when it opens
     const geo = opens || of.some(b => b.h > 0) ? slabEach(of.map(b => [b.poly, landTop + (b.h || 0), depth, opensAt(b)])) : slab(of.map(b => b.poly), landTop, depth);
-    add(geo, colors[type], { block: 'paving', plaza: 'paving', park: 'grass', lawn: 'grass', yard: 'paving', beach: 'grass' }[type]);
+    add(geo, colors[type], { block: 'paving', plaza: 'paving', park: 'grass', lawn: 'grass', yard: 'paving', beach: 'grass', earth: 'earth' }[type]);
   }
   if (S.flat) {
     // plan: hairline outline around every block
@@ -211,7 +211,7 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
     add(mergeGeometries(layout.decor.map(d => opening(new THREE.BoxGeometry(d.w, d.h, d.d).translate(d.x, landTop + plateStep + d.h / 2, d.z), beside(d.x, d.z)))), S.building);
   }
   if (layout.ships?.length) {
-    const geo = mergeGeometries(layout.ships.map(sh => shipGeometry(sh).rotateY(sh.rot).translate(sh.x, plateStep * 0.05, sh.z)));
+    const geo = mergeGeometries(layout.ships.map(sh => (sh.kind === 'sampan' ? sampanGeometry : shipGeometry)(sh).rotateY(sh.rot).translate(sh.x, plateStep * 0.05, sh.z)));
     const mesh = new THREE.Mesh(geo, S.flat ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }));
     mesh.castShadow = mesh.receiveShadow = !S.flat;
     scene.add(mesh);
@@ -391,7 +391,7 @@ export function buildStudio(ctx) {
   // box is as tall as what the architect draws there, not as the plan's lot: a long test file is a low
   // house and a short changelog a clock tower, and a box of the plan's height was picked in the empty
   // air over the one and missed on the upper floors of the other
-  const specs = S.pixel && layout ? timed('building specs', () => buildingSpecs({ files, B, inDeg, hub, unit, kind: layout.kind, t01 })) : null;
+  const specs = S.pixel && layout ? timed('building specs', () => buildingSpecs({ files, B, inDeg, hub, unit, kind: layout.kind, sites: layout.sites, towers: layout.towers, founders: layout.founders, t01 })) : null;
   const tall = specs ? specs.map(sp => sp.h) : H;
   files.forEach((f, i) => {
     const b = B[i];
@@ -561,6 +561,7 @@ export function buildStudio(ctx) {
     get meshBytes() { return cityMesh?.userData.bytes || 0; },
     style: S,
     heights: tall, // (of what's drawn)
+    craned: i => !!specs?.[i].props.open, // (a tower with its crane on already)
     hub,
     buildings: mesh,
     rubble,

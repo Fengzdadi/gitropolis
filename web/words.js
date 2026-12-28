@@ -7,8 +7,8 @@ export const LANG = globalThis.document?.documentElement.lang.startsWith('zh') ?
 export const tr = (en, zh) => LANG === 'zh' ? zh : en;
 
 // what kind of city it is, after 'built like ' (建得像)
-export const CITY_PHRASE = { board: 'a circuit board', farm: 'a farm village', desert: 'a desert boomtown', industrial: 'a factory town', science: 'a science park', themepark: 'a theme park', resort: 'a seaside resort', capital: 'a planned capital', mountain: 'a mountain city', university: 'a university town', port: 'a port city', smalltown: 'a small town', manhattan: 'Manhattan', hongkong: 'Hong Kong', tokyo: 'Tokyo', la: 'Los Angeles', paris: 'Paris', venice: 'Venice', barcelona: 'Barcelona' };
-export const CITY_PHRASE_ZH = { board: '一块电路板', farm: '乡间农庄', desert: '沙漠新城', industrial: '工厂城', science: '科技园', themepark: '主题乐园', resort: '海滨度假地', capital: '规划好的首都', mountain: '山城', university: '大学城', port: '港口城市', smalltown: '小镇', manhattan: '曼哈顿', hongkong: '香港', tokyo: '东京', la: '洛杉矶', paris: '巴黎', venice: '威尼斯', barcelona: '巴塞罗那' };
+export const CITY_PHRASE = { board: 'a circuit board', farm: 'a farm village', desert: 'a desert boomtown', shenzhen: 'an overnight city', industrial: 'a factory town', science: 'a science park', themepark: 'a theme park', resort: 'a seaside resort', capital: 'a planned capital', mountain: 'a mountain city', university: 'a university town', port: 'a port city', smalltown: 'a small town', manhattan: 'Manhattan', hongkong: 'Hong Kong', tokyo: 'Tokyo', la: 'Los Angeles', paris: 'Paris', venice: 'Venice', barcelona: 'Barcelona' };
+export const CITY_PHRASE_ZH = { board: '一块电路板', farm: '乡间农庄', desert: '沙漠新城', shenzhen: '一夜之城', industrial: '工厂城', science: '科技园', themepark: '主题乐园', resort: '海滨度假地', capital: '规划好的首都', mountain: '山城', university: '大学城', port: '港口城市', smalltown: '小镇', manhattan: '曼哈顿', hongkong: '香港', tokyo: '东京', la: '洛杉矶', paris: '巴黎', venice: '威尼斯', barcelona: '巴塞罗那' };
 
 // Why it's that kind of city. The scan writes its reasons down in English (src/classify.mjs), and a city
 // scanned long ago has only those, so they're put into Chinese by how they read. One that isn't here is
@@ -19,6 +19,9 @@ const REASONS = [
   [/^only (\d+) months old$/, '才 $1 个月大'],
   [/^(\d+) commits a week: towers going up faster than the roads$/, '每周 $1 次提交：楼盖得比路还快'],
   [/^(.+) buildings out of the sand$/, '沙地里长出了 $1 栋楼'],
+  [/^only (\d+) month old$/, '才 $1 个月大'],
+  [/^about (\d+) new buildings a week, from its first day to now$/, '从第一天到现在，平均每周盖起 $1 栋新楼'],
+  [/^(.+) buildings where there was a fishing village$/, '小渔村边上盖起了 $1 栋楼'],
   [/^no package leans on one that leans back on it$/, '包与包之间没有循环依赖'],
   [/^(\d+) layers, each built only on the ones below$/, '共 $1 层，每层只依赖下面的层'],
   [/^(\d+) packages, (.+) links each, all pointing down$/, '$1 个包，平均各有 $2 条依赖，全都朝下'],

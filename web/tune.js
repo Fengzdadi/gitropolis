@@ -36,6 +36,8 @@ export const BANDS = {
   works: { kick: [0, 4, 8, 12], snare: [4, 12], bass: [[0, 0, 2], [2, 0, 2], [4, 0, 2], [6, 0, 2], [8, 0, 2], [10, 0, 2], [12, 0, 2], [14, 4, 2]], comp: [], arp: 2, steam: true, play: { lead: 'brass', soft: 'brass', bell: 'pipe', arp: 'pipe', plink: 'pipe', bass: 'motor', snare: 'anvil', hat: 'shaker' } },
   // a camp in the desert: plucked strings and hand drums
   camp: { kick: [0, 6, 10], snare: [4, 7, 12, 14], bass: [[0, 0, 8], [10, 0, 5]], comp: [], arp: 1, play: { lead: 'string', soft: 'string', bell: 'string', arp: 'string', plink: 'string', bass: 'upright', kick: 'dum', snare: 'tek', hat: 'jingle' } },
+  // a building site at night, with the radio on: a synthesiser, a bass like a motor, and a kick on every beat
+  night: { kick: [0, 4, 8, 12], snare: [4, 12], bass: [[2, 0, 2], [6, 0, 2], [10, 0, 2], [14, 4, 2]], comp: [3, 6, 11, 14], arp: 1, play: { soft: 'rhodes', bell: 'vibes', arp: 'marimba', comp: 'rhodes', plink: 'pipe', bass: 'motor', kick: 'thud', snare: 'block', hat: 'hat' } },
   // a fairground: a music box, a steam organ, oom-pah
   fair: { kick: [0, 8], snare: [4, 12], bass: [[0, 0, 3], [8, 4, 3]], comp: [4, 12], arp: 2, play: { lead: 'organ', soft: 'music', bell: 'music', arp: 'music', comp: 'organ', plink: 'music', bass: 'tuba', kick: 'thud', snare: 'brush', hat: 'jingle' } },
   // a front room: a piano, a guitar, someone keeping time
@@ -49,13 +51,14 @@ const MIX = {
   beach: [1.86, 0.81, 1, 1.29, 1.48],
   works: [1.3, 0.97, 0.41, 0.77, 1.17],
   camp: [2, 0.92, 0.92, 0.78, 1.24],
+  night: [1.32, 0.63, 0.58, 1.17, 1.2],
   fair: [1.86, 0.89, 0.35, 1.57, 1.19],
   chip: [1.32, 1.17, 0.5, 0.97, 1.19],
   room: [1.68, 0.89, 0.89, 1.46, 1.33],
 };
 const PART = { lead: 0, bell: 0, soft: 0, pad: 1, arp: 1, comp: 1, plink: 1, bass: 2 };
 export const BAND_OF = { board: 'chip', science: 'chip', tokyo: 'chip', hongkong: 'chip', paris: 'cafe', venice: 'cafe', manhattan: 'club', capital: 'club', resort: 'beach', la: 'beach', barcelona: 'beach',
-  industrial: 'works', port: 'works', desert: 'camp', themepark: 'fair', smalltown: 'room', farm: 'room', mountain: 'room', university: 'room' };
+  industrial: 'works', port: 'works', desert: 'camp', shenzhen: 'night', themepark: 'fair', smalltown: 'room', farm: 'room', mountain: 'room', university: 'room' };
 
 // year: main.js's yearInfo
 export function tuneOf({ repo, city, commits, kind, facts, times, from, to, end }) {

@@ -147,6 +147,13 @@ gitropolis reads the shape of your code and picks a plan to match it. A big mono
 - **Desert boomtown** (right): flask <sup>*</sup>, drawn small enough to see every piece. The needle is the most-depended-on file, with twisting, sail and crowned towers, empty plots of sand, and the palm with its crescent.
 
 <p>
+<img src="docs/media/overnight-powercontext.png" alt="PowerContext as an overnight city" width="49%"> <img src="docs/media/overnight-flask.png" alt="flask drawn as an overnight city" width="49%">
+</p>
+
+- **Overnight city** (left): PowerContext. Young like the desert boomtown but faster still: at least 20 new buildings a week, on average, since its first commit. The biggest files are the towers along the avenue, and the ones worked on lately are still open at the top, with a crane. The newest files are building sites on red earth by the water, and between them is the fishing village it started from: the oldest of the small files.
+- **Overnight city** (right): flask <sup>*</sup>, drawn small enough to see every piece. The most-depended-on file is the tallest tower, at the head of a park that runs down to the village and its boats, and the tests and docs are the tiled blocks beside it.
+
+<p>
 <img src="docs/media/farm-pdsh.png" alt="Python Data Science Handbook as a farm village" width="49%"> <img src="docs/media/farm-538-data.png" alt="close-up of FiveThirtyEight's data repo as a farm village" width="49%">
 </p>
 
@@ -249,7 +256,7 @@ Filming runs in headless Chrome, so it looks the same on every machine. It needs
 
 | Option | Default | |
 |---|---|---|
-| `--city <plan>` | `auto` | `farm` `desert` `capital` `mountain` `university` `port` `industrial` `science` `themepark` `resort` `smalltown` `manhattan` `hongkong` `tokyo` `la` `paris` `venice` `barcelona` |
+| `--city <plan>` | `auto` | `farm` `desert` `shenzhen` `capital` `mountain` `university` `port` `industrial` `science` `themepark` `resort` `smalltown` `manhattan` `hongkong` `tokyo` `la` `paris` `venice` `barcelona` |
 | `--style <look>` | `pixel` | `maquette` `plan` `nocturne` are smooth-shaded alternatives |
 | `--pixel <n>` | `1` | size of one art pixel, in screen pixels (`2` for chunkier art) |
 | `--zoom <n>` | `1` | close-up factor; `3` frames the city centre |

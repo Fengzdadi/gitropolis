@@ -51,6 +51,12 @@ export const SPECIALS = {
     ['driver of the busiest crane | 塔吊不停的', most((b, c) => b.filter(f => f.born > c.end - 30 * DAY).length, 5, k => `built ${k} of the buildings of the last 30 days`, k => `最近 30 天盖了 ${k} 栋楼`)],
     ['finder of springs | 四处找水的', most((b, c) => b.filter(f => up(f) && c.first(folder(f.p)) === f).length, 3, k => `the first to build in ${k} folders`, k => `有 ${k} 个文件夹是这位先动的工`)],
   ],
+  // younger still, and going up faster
+  shenzhen: [
+    ['a floor every three days | 三天一层楼的', most(b => within(b.map(f => f.born), 7 * DAY), 8, k => `${k} of their buildings went up within 7 days`, k => `7 天里盖起 ${k} 栋楼`)],
+    ['still adding floors | 还在往上加盖的', most((b, c) => b.filter(f => CODE(f) && f.last > c.end - 7 * DAY).length, 5, k => `${k} of their buildings were worked on in the last 7 days`, k => `最近 7 天还有 ${k} 栋楼在动工`)],
+    ['from the old fishing village | 老渔村出来的', most((b, c) => b.filter(f => f.born < c.start + 7 * DAY).length, 3, k => `built ${k} of the buildings from the first 7 days`, k => `头 7 天的老房子里有 ${k} 栋是这位盖的`)],
+  ],
   // C and C++
   industrial: [
     ['stoker of the big furnace | 烧大炉的', lines(WORKS, 500, k => `their C and C++ buildings now come to ${k} lines`, k => `名下 C 和 C++ 的楼现在共 ${k} 行`)],
@@ -161,7 +167,7 @@ export function special(kind, crowd, data, { by, built, took }) {
   }
   const mine = new Map(crowd.flatMap(p => p.ids.map(i => [i, p]))), last = new Map();
   for (const [y, { w }] of Object.entries(data.years ?? {})) for (const i of w ?? []) { const p = mine.get(i); if (p) last.set(p, Math.max(last.get(p) ?? 0, +y)); }
-  const from = f => inn.get(f) ?? [], c = { crowd, where: WHERE[kind] ?? '全城', files: data.files, end: data.end, by, built, took, from, leans: f => from(f).length, first: k => firsts.get(k)?.[1],
+  const from = f => inn.get(f) ?? [], c = { crowd, where: WHERE[kind] ?? '全城', files: data.files, start: data.start, end: data.end, by, built, took, from, leans: f => from(f).length, first: k => firsts.get(k)?.[1],
     // (their first and last commit; for whoever the scan only has the years of, the longest it can have been)
     whole: !data.truncated, stay: p => {
       const t = p.who.map(k => data.faces?.[k]?.t), sure = p.who.length === p.ids.length && t.every(Boolean);
