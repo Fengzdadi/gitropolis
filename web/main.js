@@ -1385,6 +1385,7 @@ function yearStage() {
   let at = data.start + Math.min(1, Math.max(0, (keep.tl - 0.03) / 0.97)) * span, fade = 0, dark = 0, white = 0, dusk = 1, fall = 1, lamps = 0, waking = 1, turning = false, work = 0;
   const short = new Float32Array(N).fill(1); // how much of its height each may have: see lower
   let low = null, bent = false;
+  let pointing = false; // the lit ones are few enough for an arrow each: see light
   const down = new Float32Array(N); // (seconds a building has left to stay down: see finale)
   if (keep.tl >= 1) at = data.end + 1;
   studio?.raise?.(rise);
@@ -1423,18 +1424,21 @@ function yearStage() {
     aim: aimPixel,
     // light these buildings, one after another over so many seconds (null: the whole city again)
     light(on, over = 0) {
-      if (!on?.length) { want.fill(1); wait.fill(0); fade = 0; marks.material.uniforms.uMarks.value = 0; return; }
+      if (!on?.length) { want.fill(1); wait.fill(0); fade = 0; pointing = false; marks.material.uniforms.uMarks.value = 0; return; }
       if (shared.uFade.value === 0) focusAttr.fill(0); // (nothing's receded yet: they start as the rest do, and come out of it)
       want.fill(0); wait.fill(0); fade = 1;
       [...on].sort((a, b) => files[a].born - files[b].born).forEach((i, k) => { want[i] = 1; wait[i] = over * k / on.length; });
-      marks.material.uniforms.uMarks.value = on.length <= MARKS_UPTO && !cranes?.on.length ? 1 : 0; // (a crane's mark enough)
+      // (the arrows go by what's lit, and those lit before take a moment to go out: they come up after that,
+      // or for that moment there'd be one over each of the old ones too: see step)
+      pointing = on.length <= MARKS_UPTO && !cranes?.on.length; // (a crane's mark enough)
+      marks.material.uniforms.uMarks.value = 0;
       focusChanged();
     },
     // these stand in the way: down to so much of their height (a Map; null: they come back up)
     lower(which) { low = which?.size ? which : null; bent ||= !!low; },
     // everything that's on its way somewhere gets a little nearer (cut: all the way)
     step(dt, cut = false) {
-      let moved = false;
+      let moved = false, before = false; // (before: some of those lit before still are)
       for (let i = 0; i < N; i++) {
         const to = standing(i) && !(down[i] > 0) ? 1 : 0;
         if (down[i] > 0) down[i] = cut ? 0 : down[i] - dt;
@@ -1453,8 +1457,10 @@ function yearStage() {
           if (want[i] && f === 0 && fade) heat[i] = 0.8;
           focusAttr[i] = cut ? want[i] : f + Math.sign(want[i] - f) * Math.min(Math.abs(want[i] - f), dt / 0.35);
         }
+        if (!want[i] && focusAttr[i] > 0.5) before = true;
       }
       if (bent && !low && short.every(s => s === 1)) bent = false;
+      if (pointing && !before) marks.material.uniforms.uMarks.value = 1;
       if (moved) shared.uMoved.value++;
       if (work && shared.uWork.value < 1) shared.uWork.value = cut ? 0.55 : Math.min(1, shared.uWork.value + dt / work);
       cranes?.update(shared.uTime.value, shared.uPx.value * craneScale(), i => rise[i]);
