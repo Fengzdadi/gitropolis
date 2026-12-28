@@ -51,7 +51,7 @@ const flag = (name, def) => {
   return v;
 };
 const bool = name => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true; };
-const oneOf = (name, v, ok) => ok.includes(v) ? v : fail(`${name} is one of ${ok.join(', ')} (not ${v})`);
+const oneOf = (name, v, ok) => ok.includes(v) ? v : fail(`${name} is one of ${ok.filter(Boolean).join(', ')} (not ${v})`);
 const num = (name, v) => v === undefined || +v > 0 ? v : fail(`${name} takes a number above 0 (not ${v})`);
 const portGiven = args.includes('--port') || !!process.env.PORT;
 let port = +num('--port', flag('--port', process.env.PORT || 4173));
