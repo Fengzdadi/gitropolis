@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { yearOf, pagesOf } from '../web/year.js';
 import { CITY_PHRASE, CITY_PHRASE_ZH, reasonZh, troubleZh } from '../web/words.js';
+import { RESTARTED } from '../deploy/cloudflare/worker/scanner.js';
 import { TITLES, ROLES, OWN, calledIn } from '../web/titles.js';
 import { ARCHETYPES } from '../src/classify.mjs';
 
@@ -58,7 +59,7 @@ for (const m of kinds) for (const [kind, terms] of Object.entries(ARCHETYPES)) f
   if (!zh || !HAN.test(zh) || HOLE.test(zh)) wrong.push(`no Chinese for a ${kind}'s "${en}"${zh ? `: ${zh}` : ''}`);
 }
 for (const k of Object.keys(CITY_PHRASE)) if (!HAN.test(CITY_PHRASE_ZH[k] ?? '')) wrong.push(`no Chinese for ${CITY_PHRASE[k]}`);
-for (const [status, en, want] of [[413, 'a/b is too big to scan here (900 MB) — run', '900 MB'], [404, '', '公开'], [502, "couldn't build the city: GitHub said 500", 'GitHub said 500'], [500, undefined, '500']]) if (!troubleZh(status, en).includes(want)) wrong.push(`trouble ${status}: ${troubleZh(status, en)}`);
+for (const [status, en, want] of [[413, 'a/b is too big to scan here (900 MB) — run', '900 MB'], [404, '', '公开'], [502, "couldn't build the city: GitHub said 500", 'GitHub said 500'], [502, `couldn't build the city: ${RESTARTED}`, '刚重启'], [500, undefined, '500']]) if (!troubleZh(status, en).includes(want)) wrong.push(`trouble ${status}: ${troubleZh(status, en)}`);
 
 // ---- what people are called: in every kind of city, in both languages, no two titles alike in one city, and
 // nothing that says whether someone's a man or a woman

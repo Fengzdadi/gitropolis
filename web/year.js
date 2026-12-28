@@ -47,7 +47,7 @@ export function yearOf(data, year, crowd = crowdOf(data)) {
   };
   const told = { ...v, ...verdict(v) }, traits = traitsOf(told, y, data);
   // (what sets it apart gives the year its name; what kind of year it was comes under it)
-  const facts = traits.filter(t => t.name).map(({ id, name, proof, zh }) => ({ id, name, proof, zh: { name: zh.name, proof: zh.proof } }));
+  const facts = traits.filter(t => t.name).map(({ id, name, proof, zh, share, days }) => ({ id, name, proof, share, days, zh: { name: zh.name, proof: zh.proof } })); // (share, days: for the city to act it out, see main.js's lastView)
   return called({ ...told, traits: traits.filter(t => t.big).slice(0, 2), facts });
 }
 
@@ -60,9 +60,9 @@ export function called(v, given = null) {
   if (!why.length && !(given && given.because.includes('kind'))) {
     if (given) return called(v);
     const [en, zh] = plainName(v);
-    return { ...rest, name: en, proof: '', zh: { ...v.zh, name: zh, proof: '' } };
+    return { ...rest, by: [], name: en, proof: '', zh: { ...v.zh, name: zh, proof: '' } };
   }
-  return { ...rest, name: given ? given.en : why[0].name, proof: why.map(f => f.proof).join(' · '),
+  return { ...rest, by: why.map(f => f.id), name: given ? given.en : why[0].name, proof: why.map(f => f.proof).join(' · '),
     zh: { ...v.zh, name: given ? given.zh : why[0].zh.name, proof: why.map(f => f.zh.proof).join(' · ') } };
 }
 // A year with nothing unusual about it (most of them) is still called something: it goes by its kind,
@@ -232,6 +232,30 @@ export function pagesOf(v, repo) {
   }
   pages.push({ id: 'verdict' });
   return pages;
+}
+// How the year goes by when it's played: a day with little to see in it (few commits, and few buildings going
+// up or coming down, next to the year's own average) takes less time than a busy one, though never less than
+// this share of it, and the change from one to the other is a gradual one. Gives how many days' worth of
+// time have gone by at a moment (seconds; outside the year every day counts as one).
+const QUIET = 0.3;
+export function tempoOf({ from, to, times, moves }) {
+  const DAY = 86400, n = Math.round((to - from) / DAY), felt = new Float64Array(n + 1);
+  const rate = list => {
+    let r = new Float64Array(n);
+    for (const t of list) if (t >= from && t < to) r[Math.min(n - 1, Math.floor((t - from) / DAY))] += n / list.length;
+    // (over the ten days on either side, twice: no edges)
+    for (let pass = 0; pass < 2; pass++) r = r.map((_, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - 10); j <= Math.min(n - 1, i + 10); j++, k++) s += r[j]; return s / k; });
+    return r;
+  };
+  const both = [times, moves.map(m => m[0])].filter(l => l.length).map(rate);
+  for (let i = 0; i < n; i++) felt[i + 1] = felt[i] + QUIET + (1 - QUIET) * Math.min(1, both.reduce((s, r) => s + r[i] / both.length, 0));
+  return t => {
+    const d = (t - from) / DAY;
+    if (d <= 0) return d;
+    if (d >= n) return felt[n] + d - n;
+    const i = Math.floor(d);
+    return felt[i] + (felt[i + 1] - felt[i]) * (d - i);
+  };
 }
 // The pages when the counting's been done again with one of them up (at): the new ones, and that one too,
 // where it was, if it isn't among them any more

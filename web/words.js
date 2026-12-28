@@ -72,4 +72,4 @@ export const troubleZh = (status, en) => ({
   400: '这不像是 GitHub 仓库的名字', 404: 'GitHub 上没有这个公开仓库',
   413: `这个仓库太大，这里扫不动${/\((\d+ MB)\)/.exec(en)?.[1].replace(/^/, '（').concat('）') ?? ''}。可以在本地仓库里运行 npx gitropolis`,
   429: '一下子开工的新城太多了，过一分钟再试', 503: '建筑队都在忙，过几分钟再试',
-})[status] ?? `没能建成这座城：${(en || '').replace(/^couldn't build the city: /, '') || `服务器返回 ${status}`}`;
+})[status] ?? (/the scanner was restarted/.test(en) ? '扫描仓库的机器刚重启，过一分钟再试' : null) ?? `没能建成这座城：${(en || '').replace(/^couldn't build the city: /, '') || `服务器返回 ${status}`}`;

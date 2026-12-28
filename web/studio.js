@@ -528,7 +528,7 @@ export function buildStudio(ctx) {
     works: list => cityMesh?.userData.setWork(list),
     sites: list => cityMesh?.userData.setSites(list ?? []),
     moves: list => cityMesh?.userData.setMoves(list),
-    raise: rise => { if (cityMesh) cityMesh.userData.rise = rise; }, // (see architecture.js's syncState)
+    raise: rise => { if (cityMesh) cityMesh.userData.rise = rise; }, raised: () => cityMesh?.userData.rise ?? null, // (see architecture.js's syncState)
     get meshBytes() { return cityMesh?.userData.bytes || 0; },
     style: S,
     heights: tall, // (of what's drawn)

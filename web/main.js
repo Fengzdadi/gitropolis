@@ -1059,7 +1059,7 @@ async function openYear() {
     return loadFaces(year.folk);
   });
   // (its name is on the last page, so it has the length of the telling to get here)
-  naming().then(() => { yearPreview(); if (given) { Object.assign(year, called(year, given)); story.renamed(); } });
+  naming().then(() => { yearPreview(); if (given) { Object.assign(year, called(year, given)); story.renamed(lastView(year, year.pages)); } });
 }
 // (the faces that are here already go with whoever they're of)
 function countedAgain(was) {
@@ -1097,7 +1097,7 @@ function viewOf(page, y, last) {
     // came down in the year is shown on the day before)
     const until = y.fell && y.fell < y.to ? y.fell - 1 : y.to;
     const i = files.findLastIndex(f => f.p === y.busiest.path && f.born <= until && !(f.gone && f.died <= until));
-    return { until, lit: i < 0 ? null : [i], close: 3 };
+    return { until, lit: i < 0 ? null : [i], low: i < 0 ? null : inFrontOf([i]), close: 3 };
   }
   if (page.id === 'day') {
     const from = y.day.t, until = from + 86400, within = t => t >= from && t < until, lit = new Set();
@@ -1107,7 +1107,7 @@ function viewOf(page, y, last) {
   }
   // (what sets the year apart: the two files, the person's buildings or the days it's about)
   const up = list => { const l = [...new Set(list)].filter(i => files[i].born < y.to && !(files[i].gone && files[i].died < y.to)); return l.length ? l : null; }, all = files.map((_, i) => i);
-  if (page.files) return { until: y.to, lit: up(all.filter(i => page.files.includes(files[i].p))), close: 2.2 };
+  if (page.files) { const lit = up(all.filter(i => page.files.includes(files[i].p))); return { until: y.to, lit, low: lit && lit.length <= 3 ? inFrontOf(lit) : null, close: 2.2 }; }
   if (page.span) return { until: y.to, lit: up(commits.filter(c => c[0] >= page.span[0] && c[0] < page.span[1]).flatMap(c => c.slice(1))) };
   const them = page.who !== undefined && data.people[page.who]?.[3];
   if (typeof them === 'number') return { until: y.to, lit: up(all.filter(i => files[i].m !== undefined && same[files[i].m] === same[them])) };
@@ -1128,14 +1128,38 @@ function viewOf(page, y, last) {
   }
   return page.id === 'verdict' ? last : { until: y.to, lit: null };
 }
-// The last page's, and the card's. A year none of whose pages had the city act anything out (most years:
+// What stands in front of these buildings, as they're looked at, and would hide some of them: how much of its
+// height each of the others may keep, by building, for them to be seen down to their feet (or nearly).
+function inFrontOf(those) {
+  const low = new Map(), h = studio?.heights, { y: up } = ISO_DIR, flat = Math.hypot(ISO_DIR.x, ISO_DIR.z);
+  if (!h) return low;
+  // (across the screen; towards whoever's looking; and how far it reaches either way)
+  const across = b => (b.x - b.z) * Math.SQRT1_2, near = b => (b.x + b.z) * Math.SQRT1_2, half = b => (b.w + b.d) / 2 * Math.SQRT1_2;
+  for (const i of those) {
+    const a = B[i], foot = (a.y || 0) * flat - (near(a) + half(a)) * up + h[i] * flat * 0.06;
+    B.forEach((b, j) => {
+      if (those.includes(j) || !(b.w > 0.01) || !(h[j] > 0) || near(b) <= near(a) || Math.abs(across(a) - across(b)) >= half(a) + half(b)) return;
+      const keep = ((foot + (near(b) - half(b)) * up) / flat - (b.y || 0)) / h[j];
+      if (keep < 0.95) low.set(j, Math.min(low.get(j) ?? 1, Math.max(0.05, keep)));
+    });
+  }
+  return low;
+}
+// The last page's, and the card's. It's the city its name is about, when that's something it can act out: the
+// night shift with its lights on, a town closed for the season under snow, one that never stops with the
+// evening halfway across it. Else, a year none of whose pages had the city act anything out (most years:
 // nothing odd happened) has it act out what kind of year it was: where a lot was built, cranes stand on
 // what went up; after a renovation, the scaffolding goes round the buildings that were worked on; and in
 // a year when little changed, evening comes, with a light on for each building somebody worked on.
 const ACTED = ['night', 'gap', 'round', 'awake', 'moved'];
 function lastView(y, pages) {
   const lit = litIn(y.year), plain = { until: y.to, lit };
-  if (!studio?.works || pages.some(p => ACTED.includes(p.id))) return plain;
+  if (!studio?.works) return plain;
+  const said = y.by.map(id => y.facts.find(f => f.id === id)).filter(Boolean), of = id => said.find(f => f.id === id), gap = of('gap');
+  if (of('night')) return { until: y.to, lit: null, night: of('night').share };
+  if (of('round')) return { until: y.to, lit: null, turn: of('round').share };
+  if (gap && gap.days[1] - gap.days[0] >= 90 * 86400) return { until: y.to, lit: null, snow: 1 }; // (a shorter one is called after the coming back)
+  if (pages.some(p => ACTED.includes(p.id))) return plain;
   const up = i => files[i].born < y.to && !(files[i].gone && files[i].died < y.to), all = files.map((_, i) => i).filter(up);
   if (['founding', 'rebuilding', 'boom', 'building'].includes(y.kind)) {
     // (on the tallest of them, and not two on one corner; nor on the desert's needle, which has nowhere to
@@ -1275,6 +1299,12 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
   shared.uSnow.value = view?.snow ?? 0;
   shared.uNight.value = view?.night || view?.turn ? 1 : 0; shared.uLamps.value = view?.night ?? view?.turn ?? 0; shared.uTurn.value = 0;
   shared.uStory.value = 0; shared.uFade.value = 1; shared.uMoved.value++;
+  // (what's in front of the ones it's about, down out of the way: see yearStage's lower)
+  const raised = studio?.raised?.();
+  if (view?.low?.size) {
+    shared.uStory.value = 1;
+    studio.raise(Float32Array.from(files, (f, i) => f.born <= view.until && !(f.gone && f.died <= view.until) ? view.low.get(i) ?? 1 : 0));
+  }
   staged = true; playing = false;
   camera.left = -ISO_H * artW / artH; camera.right = -camera.left;
   const fit = fitFrame(artW / artH, bands);
@@ -1321,6 +1351,7 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
       return { img: pix.capture(artW, artH), date: fmtDate(data.start + at * span), crowd: crowdAt(u) };
     },
     end() {
+      studio?.raise?.(raised);
       shared.uUntil.value = keep.until; shared.uStory.value = keep.story; shared.uFade.value = keep.fade; shared.uMoved.value++;
       shared.uWork.value = keep.work; cranes?.set(keep.cranes);
       shared.uMove.value = keep.move; shared.uSnow.value = keep.snow; shared.uNight.value = keep.night; shared.uLamps.value = keep.lamps; shared.uTurn.value = keep.turn;
@@ -1352,6 +1383,8 @@ function yearStage() {
   const rise = up.slice(), want = new Float32Array(N).fill(1), wait = new Float32Array(N);
   const spring = k => 1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2;
   let at = data.start + Math.min(1, Math.max(0, (keep.tl - 0.03) / 0.97)) * span, fade = 0, dark = 0, white = 0, dusk = 1, fall = 1, lamps = 0, waking = 1, turning = false, work = 0;
+  const short = new Float32Array(N).fill(1); // how much of its height each may have: see lower
+  let low = null, bent = false;
   const down = new Float32Array(N); // (seconds a building has left to stay down: see finale)
   if (keep.tl >= 1) at = data.end + 1;
   studio?.raise?.(rise);
@@ -1396,6 +1429,8 @@ function yearStage() {
       marks.material.uniforms.uMarks.value = on.length <= MARKS_UPTO && !cranes?.on.length ? 1 : 0; // (a crane's mark enough)
       focusChanged();
     },
+    // these stand in the way: down to so much of their height (a Map; null: they come back up)
+    lower(which) { low = which?.size ? which : null; bent ||= !!low; },
     // everything that's on its way somewhere gets a little nearer (cut: all the way)
     step(dt, cut = false) {
       let moved = false;
@@ -1404,8 +1439,12 @@ function yearStage() {
         if (down[i] > 0) down[i] = cut ? 0 : down[i] - dt;
         if (up[i] !== to) {
           up[i] = cut ? to : to ? Math.min(1, up[i] + dt / 0.6) : Math.max(0, up[i] - dt / 0.45);
-          rise[i] = to ? Math.max(0, spring(up[i])) : up[i] * up[i];
+          rise[i] = (to ? Math.max(0, spring(up[i])) : up[i] * up[i]) * short[i];
           moved = true;
+        }
+        if (bent) {
+          const s = low?.get(i) ?? 1;
+          if (short[i] !== s) { const was = short[i]; short[i] = cut ? s : was + Math.sign(s - was) * Math.min(Math.abs(s - was), dt / 0.7); rise[i] *= short[i] / was; moved = true; }
         }
         if (wait[i] > 0 && !cut) { wait[i] -= dt; continue; }
         const f = focusAttr[i];
@@ -1414,6 +1453,7 @@ function yearStage() {
           focusAttr[i] = cut ? want[i] : f + Math.sign(want[i] - f) * Math.min(Math.abs(want[i] - f), dt / 0.35);
         }
       }
+      if (bent && !low && short.every(s => s === 1)) bent = false;
       if (moved) shared.uMoved.value++;
       if (work && shared.uWork.value < 1) shared.uWork.value = cut ? 0.55 : Math.min(1, shared.uWork.value + dt / work);
       cranes?.update(shared.uTime.value, shared.uPx.value * craneScale(), i => rise[i]);
@@ -1440,10 +1480,11 @@ function yearStage() {
     night(on, over = on ? 2.8 : 1.6, share = on) { dark = on ? 1 : 0; dusk = over; turning = false; if (on) shared.uLamps.value = lamps = share; },
     // the lights go on, one building after another, until this share of them has one
     wake(share, over) { lamps = share; waking = over / Math.max(share, 1e-3); },
-    // the night goes round: k, how far (null: the evening halfway across the city, and it stays there)
-    turn(share, k) {
-      turning = k === null || k < 1;
-      shared.uTurn.value = turning ? k ?? halfway() : 0; shared.uNight.value = dark = turning ? 1 : 0; shared.uLamps.value = lamps = share;
+    // the night goes round: k, how far (null: the evening halfway across the city, and it stays there;
+    // stay: how far on its way to that)
+    turn(share, k, stay = false) {
+      turning = stay || k === null || k < 1;
+      shared.uTurn.value = !turning ? 0 : stay ? Math.max(1e-3, halfway() * (k ?? 1)) : k ?? halfway(); shared.uNight.value = dark = turning ? 1 : 0; shared.uLamps.value = lamps = share;
     },
     // it snows till the city's under it, and the traffic with it (0: it thaws)
     snow(on, over = on ? 2.4 : 1.8) { white = on ? 1 : 0; fall = over; },
