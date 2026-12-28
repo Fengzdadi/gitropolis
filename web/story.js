@@ -243,7 +243,10 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     gain = first ? 0 : Math.min(0.8, 12 / (warp.n / Math.max(1, travel) || 1)); // (busier: each one dimmer)
     at = i; far = Math.max(far, i); t = 0; done = {}; spun = 0; visit = 0; turns++;
     if (page.id !== 'verdict' || anew) { shownText = ''; words?.canvas.classList.remove('on'); $('.ys-next')?.classList.remove('on'); }
-    if (page.id !== 'top') stage.light(null);
+    // (the building of the year, when the page before had some lit: straight on to it, or the camera sets
+    // off with an arrow over another. From a city in colour it waits till it's nearly there: see frame)
+    if (page.id === 'top' && (anew ? i && pages[i - 1].view.lit : stage.lit)) { stage.light(page.view.lit); done.light = 0; }
+    else stage.light(null);
     stage.lower(null);
     stage.finale(null);
     if (!page.view.snow) stage.snow(0);

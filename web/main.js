@@ -1395,6 +1395,7 @@ function yearStage() {
     get at() { return at; },
     get canvas() { return renderer.domElement; }, // (only has its picture till the frame's over)
     get dark() { return shared.uNight.value; },
+    get lit() { return fade > 0; }, // (some buildings are, and the rest have receded)
     get view() { return { center: controls.target.clone(), zoom: camera.zoom }; },
     // the clock, in seconds; gain: how bright the commits it passes flash (0: they don't; one that
     // touched half the city hardly does, or the whole of it would go white)
