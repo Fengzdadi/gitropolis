@@ -162,7 +162,7 @@ function verdict({ commits, before, built, torn, worked, founded, standing }) {
 
 const WEEK = '日一二三四五六', DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const dayOf = (t, lang) => { const d = new Date(t * 1000), day = d.getUTCDate(), m = d.getUTCMonth(); return lang === 'zh' ? `${m + 1} 月 ${day} 日` : `${day} ${MONTHS[m]}`; };
+export const dayOf = (t, lang) => { const d = new Date(t * 1000), day = d.getUTCDate(), m = d.getUTCMonth(); return lang === 'zh' ? `${m + 1} 月 ${day} 日` : `${day} ${MONTHS[m]}`; };
 // a file by its own name, with its folder when the name alone says nothing (index.js, mod.rs, tests.py)
 export function fileName(path) {
   const parts = path.split('/');

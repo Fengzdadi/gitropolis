@@ -228,16 +228,16 @@
   body.style-pixel .label::after { content: ''; position: absolute; left: calc(50% - 1px); top: 100%; width: 2px; height: 8px; background: #14121c; margin-top: 2px; }
   body.style-pixel .label.on { background: #f2c14e; }
   /* the share dialog: a pixel panel with the card's preview */
-  #card-dialog { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(20, 18, 28, .45); padding: 16px;
+  :is(#card-dialog, #post-dialog) { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(20, 18, 28, .45); padding: 16px;
     font-family: var(--ui-font, 'Pixelify Sans', var(--han) monospace); color: #14121c; }
-  #card-dialog .card-panel { background: #f2efe9; border: 3px solid #14121c; box-shadow: 6px 6px 0 #14121c; width: min(900px, 100%);
+  :is(#card-dialog, #post-dialog) .card-panel { background: #f2efe9; border: 3px solid #14121c; box-shadow: 6px 6px 0 #14121c; width: min(900px, 100%);
     max-height: calc(100vh - 32px); overflow: auto; padding: 14px 16px 16px; display: grid; gap: 12px; }
-  #card-dialog .card-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--t); }
-  #card-dialog button { all: unset; cursor: pointer; box-sizing: border-box; border: 3px solid #14121c; background: #fff; padding: 6px 10px; font-size: var(--t); text-align: center; }
-  #card-dialog button:hover { background: #fbe9bd; }
-  #card-dialog button:active { transform: translate(2px, 2px); }
-  #card-dialog button[hidden] { display: none; }
-  #card-dialog .card-x { border: 0; background: none; font-size: var(--t-big); padding: 0 4px; line-height: 1; }
+  :is(#card-dialog, #post-dialog) .card-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--t); }
+  :is(#card-dialog, #post-dialog) button { all: unset; cursor: pointer; box-sizing: border-box; border: 3px solid #14121c; background: #fff; padding: 6px 10px; font-size: var(--t); text-align: center; }
+  :is(#card-dialog, #post-dialog) button:hover { background: #fbe9bd; }
+  :is(#card-dialog, #post-dialog) button:active { transform: translate(2px, 2px); }
+  :is(#card-dialog, #post-dialog) button[hidden] { display: none; }
+  :is(#card-dialog, #post-dialog) .card-x { border: 0; background: none; font-size: var(--t-big); padding: 0 4px; line-height: 1; }
   #card-dialog .card-formats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   #card-dialog .card-kinds { display: flex; gap: 8px; flex-wrap: wrap; }
   #card-dialog .card-strip { display: flex; gap: 8px; overflow-x: auto; padding: 0 4px 4px 0; }
@@ -245,7 +245,7 @@
   #card-dialog .card-strip canvas { width: 100%; display: block; background: #cdc8d2; border-bottom: 3px solid #14121c; }
   #card-dialog .card-strip small { font-size: var(--t-small); padding: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #card-dialog .card-strip button.on { background: #f2c14e; }
-  #card-dialog .card-panel:focus { outline: none; }
+  :is(#card-dialog, #post-dialog) .card-panel:focus { outline: none; }
   #card-dialog .card-strip[hidden], #card-dialog .card-kinds[hidden], #card-dialog .card-formats[hidden], #card-dialog .card-badges[hidden] { display: none; }
   #card-dialog .card-badges { display: grid; gap: 12px; width: 100%; background: #fff; padding: 14px; }
   #card-dialog .card-badges > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -262,14 +262,27 @@
   #card-dialog .card-view img { max-width: 100%; max-height: 52vh; display: block; box-shadow: 4px 4px 0 #14121c; transition: opacity .2s; }
   #card-dialog .card-view img:not([src]) { display: none; }
   #card-dialog .card-view span { position: absolute; font-size: var(--t); }
-  #card-dialog .card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  #card-dialog .card-note { flex-basis: 100%; font-size: var(--t-small); color: #4a4458; }
-  #card-dialog .card-note[hidden] { display: none; }
+  :is(#card-dialog, #post-dialog) .card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  :is(#card-dialog, #post-dialog) .card-note { flex-basis: 100%; font-size: var(--t-small); color: #4a4458; }
+  :is(#card-dialog, #post-dialog) .card-note[hidden] { display: none; }
   #card-dialog .card-hd + .card-hd { margin-right: auto; }
   #card-dialog .card-hd { font-size: var(--t); margin-right: 10px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  :is(#card-dialog, #post-dialog) button.main { background: #f2c14e; }
+  :is(#card-dialog, #post-dialog) button.main:hover { background: #ffd873; }
+  /* what to say with it, over that dialog or the year in review (share.js) */
+  #post-dialog .card-panel { width: min(560px, 100%); }
+  #post-dialog .post-ways { display: flex; gap: 8px; flex-wrap: wrap; }
+  #post-dialog .post-ways[hidden] { display: none; }
+  #post-dialog .post-ways button.on { background: #14121c; color: #f2efe9; }
+  #post-dialog textarea { all: unset; box-sizing: border-box; width: 100%; padding: 10px 12px; background: #fff; border: 3px solid #14121c; font: 16px/1.5 'JetBrains Mono', var(--han) monospace; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; user-select: text; -webkit-user-select: text; }
+  #post-dialog textarea:focus { background: #fffaf0; }
+  #post-dialog .post-under { display: flex; gap: 12px; justify-content: space-between; font-size: var(--t-small); color: #4a4458; }
+  #post-dialog .post-link { overflow-wrap: anywhere; min-width: 0; }
+  #post-dialog .post-left { white-space: nowrap; }
+  #post-dialog .post-left.over { color: #c13f38; }
   /* the year in review, played over the city itself (story.js). --u: a unit of the panel's design, as many
      pixels as the window has room for */
-  body.in-review > :not(canvas):not(#year-story):not(#card-dialog) { visibility: hidden !important; }
+  body.in-review > :not(canvas):not(#year-story):not(#card-dialog):not(#post-dialog) { visibility: hidden !important; }
   #year-story { position: fixed; inset: 0; z-index: 50; font-family: 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; font-synthesis: none; color: #14121c; touch-action: manipulation; user-select: none; -webkit-user-select: none; outline: none; }
   #year-story button { all: unset; box-sizing: border-box; cursor: pointer; }
   #year-story button[hidden] { display: none; }
@@ -364,10 +377,10 @@
     #builders .head .back { padding: 6px 10px; }
     #builders .row button { padding: 6px 0; }
     #builders input { font-size: 16px; } /* (under 16px, iOS zooms the page in to type) */
-    #card-dialog { padding: 8px; }
-    #card-dialog .card-panel { max-height: calc(100vh - 16px); padding: 12px; }
+    :is(#card-dialog, #post-dialog) { padding: 8px; }
+    :is(#card-dialog, #post-dialog) .card-panel { max-height: calc(100vh - 16px); padding: 12px; }
     #card-dialog.moment .card-view img { max-height: 40vh; }
-    #card-dialog .card-x { padding: 8px 10px; margin: -8px -10px; }
+    :is(#card-dialog, #post-dialog) .card-x { padding: 8px 10px; margin: -8px -10px; }
     #landing .eg a { display: inline-block; padding: 8px 0; }
   }
   /* while the city is on its way: the pixel sky and nothing else (the controls arrive with the city) */
@@ -481,6 +494,7 @@
 <link rel="modulepreload" href="specials.js">
 <link rel="modulepreload" href="nth.js">
 <link rel="modulepreload" href="post.js">
+<link rel="modulepreload" href="share.js">
 <link rel="modulepreload" href="year.js">
 <link rel="modulepreload" href="png.js">
 </head>
