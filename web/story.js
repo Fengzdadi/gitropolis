@@ -8,7 +8,7 @@
 // The music: tune.js and band.js.)
 import { notable } from './titles.js';
 import { drawPage, yearWords, openShareDialog, didHere, drawDays, daysTall, weeks } from './card.js';
-import { inShort } from './year.js';
+import { inShort, retold } from './year.js';
 import { tr } from './words.js';
 import { gatheringOf, loadFaces } from './people.js';
 
@@ -90,17 +90,20 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     // (standing up, the design's type is 1.7 times as big: see card.js)
     box.style.setProperty('--u', `${wide ? u : u * 1.7}px`);
     Object.assign(panel.style, { left: `${M * u}px`, top: `${TOP + (wide ? M : M * 0.6) * u}px`, width: `${(wide ? PANEL : 1080 - M * 2) * u}px` });
-    const fresh = year.newcomers && !year.founded ? new Set(year.folk.filter(p => p.t >= year.from && p.t < year.to)) : null;
+    lineUp();
+    shownText = '';
+    write();
+  }
+  function lineUp() {
+    const rh = innerHeight - TOP - FOOT, fresh = year.newcomers && !year.founded ? new Set(year.folk.filter(p => p.t >= year.from && p.t < year.to)) : null;
     gather = year.folk.length ? gatheringOf(year.folk, innerWidth, Math.round(rh * (wide ? 0.42 : 0.36)), Math.round(Math.min(72, rh * 0.11)), fresh) : null;
     if (gather) { lawn.width = gather.w; lawn.height = gather.tall; lawn.style.width = `${gather.w}px`; lawn.style.height = `${gather.tall}px`; }
     met = -1; sign.classList.remove('on');
-    shownText = '';
-    write();
   }
   // Anyone on the lawn can be met: a sign goes up over them with their name and what they did here (all of it
   // counted: see kitsOf for what they've brought), and when they've been poked, they jump. i: who (-1: nobody)
   // Three of them are introduced, one after the other, till someone's met by hand (greeted: who)
-  const greeted = notable(year.folk, 3);
+  let greeted = notable(year.folk, 3);
   let met = -1, visit = 0, friend = -1; // visit: how many seconds more the telling waits; friend: who was met last
   function meet(i, poked = false) {
     if (poked && i >= 0 && !calm) gather.poke(i);
@@ -417,7 +420,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   // Every page played so far can be saved: a little picture of each, for the dialog to offer. The city as the
   // page shows it, with nothing over it; and for the people, a few of them as big as there's room for. They're
   // drawn once, when they're first asked for, one at a time and after the picture that was asked for.
-  const shots = pages.map(() => { const c = document.createElement('canvas'); c.width = 288; c.height = 180; return c; });
+  const blank = () => { const c = document.createElement('canvas'); c.width = 288; c.height = 180; return c; }, shots = pages.map(blank);
   function snap(i) {
     const c = shots[i], x = c.getContext('2d'), few = pages[i].id === 'people' ? gatheringOf(year.folk.slice(0, 7), 144, 44, 24) : null, up = few ? few.h * 2 : 0;
     const img = capture(c.width, c.height, { top: 0.05, bottom: 0.05 + up / c.height, left: 0.01, right: 0.01 }, pages[i].view);
@@ -478,7 +481,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
       who: i => pages[i]?.id === 'people' && friend >= 0 ? year.folk[friend].name : null,
       name: (i, format) => i === NOW ? `${filename}-${year.year}-${at + 1}-${pages[at].id}.png` : `${filename}-${year.year}-${i + 1}-${pages[i].id}-${format}.png`,
       said: i => { const p = pages[i === NOW ? at : i]; return p.id === 'verdict' ? tr(`${year.year} in ${repo}: ${inShort(year)}`, `${repo} 的 ${year.year}：${inShort(year, 'zh')}`) : tr(`${year.year} in ${repo}, ${p.kicker}: ${p.big}`, `${repo} 的 ${year.year}，${p.kicker}：${p.big}`); },
-      closed: () => { shooting = false; if (!ended) box.focus(); },
+      closed: () => { shooting = false; if (later) { recount(later); later = null; loadFaces(year.folk).catch(() => {}); } if (!ended) box.focus(); },
     } });
   }
   const flash = (b, msg) => { b.dataset.was ??= b.textContent; b.textContent = msg; clearTimeout(b.timer); b.timer = setTimeout(() => { b.textContent = b.dataset.was; }, 1600); };
@@ -494,5 +497,30 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   go(0);
   stage.play(frame);
   // (the year's name came: its card is drawn again, unless it's being read already)
-  return { renamed() { if (!ended && !words?.canvas.classList.contains('on')) write(); } };
+  // GitHub said whose accounts they are, and names that turned out to be one person's are counted as one: the
+  // year's told on with the new counts, from wherever it's got to. (Not while a picture of it is being
+  // looked at: then it waits till that's put away.) count: gives the year as it is now
+  let later = null;
+  function recount(count) {
+    if (ended) return;
+    if (shooting) { later = count; return; }
+    const { pages: now, ...rest } = count(), was = year.folk, had = pages[at], told = new Set(pages.slice(0, far + 1).map(p => p.id));
+    const place = i => i < 0 ? -1 : rest.folk.findIndex(p => p.ids.includes(was[i].ids[0])), up = place(met);
+    pages.splice(0, pages.length, ...retold(pages, now, at));
+    at = pages.findIndex(p => p.id === had.id); far = pages.findLastIndex(p => told.has(p.id));
+    Object.assign(year, rest);
+    while (bars.length > pages.length) bars.pop().parentNode.remove();
+    while (bars.length < pages.length) { const i = bars[0].parentNode.cloneNode(true); knob.before(i); bars.push(i.firstChild); }
+    shots.length = 0; shots.push(...pages.map(blank));
+    // (whoever's been introduced has been: the rest come after them)
+    const met1 = [...new Set(greeted.filter((_, j) => `meet${j}` in done).map(place))];
+    greeted = [...met1, ...notable(year.folk, 3).filter(i => !met1.includes(i))].slice(0, 3);
+    friend = place(friend);
+    lineUp();
+    if (up >= 0) meet(up);
+    if (pages[at].id !== 'verdict') shownText = '';
+    if ('light' in done && pages[at].view.lit) stage.light(pages[at].view.lit);
+    write();
+  }
+  return { renamed() { if (!ended && !words?.canvas.classList.contains('on')) write(); }, recount };
 }

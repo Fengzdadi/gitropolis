@@ -5,6 +5,7 @@
 //
 //   node test/people.mjs
 import { placeSigns, crowdOf, kitsOf, learn } from '../web/people.js';
+import { retold } from '../web/year.js';
 import { titlesOf, notable } from '../web/titles.js';
 import { nth } from '../web/nth.js';
 import { didHere } from '../web/card.js';
@@ -182,5 +183,15 @@ want(sign(city([['Cy', 2, 0]]), 'Cy') === 'the 3rd to come, began at tower.js | 
 want(sign(city([['Cy', 2]], [], {}, { truncated: true }), 'Cy') === '2 commits in all', "a sign says nothing of when they came when that isn't known");
 
 want([1, 2, 3, 4, 11, 12, 13, 21, 111, 1002].map(nth).join() === '1st,2nd,3rd,4th,11th,12th,13th,21st,111th,1,002nd', 'first, second, third');
+
+// ---- the logins come while a year's being told: it goes on with the new pages, and the one that's up stays
+{
+  const ids = l => l.map(x => x.id + (x.big ?? '')).join(' '), pg = (...l) => l.map(t => { const [id, big] = t.split(':'); return { id, big }; });
+  const was = pg('opening', 'solo:9', 'people:9', 'verdict');
+  want(ids(retold(was, pg('opening', 'solo:5', 'people:5', 'verdict'), 1)) === 'opening solo5 people5 verdict', 'the same pages, counted again');
+  want(ids(retold(was, pg('opening', 'people:1', 'verdict'), 0)) === 'opening people1 verdict', "a page there's no more reason for goes");
+  want(ids(retold(was, pg('opening', 'people:1', 'verdict'), 1)) === 'opening solo9 people1 verdict', "but not from under anyone's eyes");
+  want(ids(retold(was, pg('opening', 'once:3', 'people:4', 'verdict'), 2)) === 'opening once3 people4 verdict', 'and one there is reason for now comes in');
+}
 
 if (failed) process.exitCode = 1; else console.log('people: name signs keep clear, 2,000 crowded films; everyone has what they earned');

@@ -233,3 +233,10 @@ export function pagesOf(v, repo) {
   pages.push({ id: 'verdict' });
   return pages;
 }
+// The pages when the counting's been done again with one of them up (at): the new ones, and that one too,
+// where it was, if it isn't among them any more
+export function retold(was, now, at) {
+  if (now.some(p => p.id === was[at].id)) return now;
+  const before = new Set(was.slice(0, at).map(p => p.id)), i = now.findLastIndex(p => before.has(p.id)) + 1;
+  return [...now.slice(0, i), was[at], ...now.slice(i)];
+}

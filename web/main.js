@@ -1022,8 +1022,12 @@ async function openShare() {
   let coming = null;
   const named = async () => {
     await Promise.race([coming ??= naming().then(yearPreview), new Promise(r => setTimeout(r, 2500))]);
+    // (the logins too, so nobody's counted twice in the picture. They take GitHub a while the first time)
+    await sorted(5000);
+    if (share.year.folk.some(p => !crowd.includes(p))) Object.assign(share.year, countedAgain(share.year));
     if (given) Object.assign(share.year, called(share.year, given));
   };
+  logins.then(() => { if (share.info.crowd) share.info.crowd = crowd; });
   // a person's link previews with their card, drawn when first asked for: ask now, so it's ready
   // by the time the link is posted
   if (route && share.info.person) fetch(`/api/card/${route[1]}/${route[2]}.png${new URL(share.link).search}`).catch(() => {});
@@ -1047,9 +1051,21 @@ async function openYear() {
     // (only where any repo can be asked for: a city scanned here is the only one its server has)
     next: route && (typed => pageOf(typed, true)) });
   // (and so do the logins the site found: more of the people come with a face of their own)
-  logins.then(got => { for (const p of year.folk) p.login ??= got?.[p.c] ?? known.get(authors.indexOf(p.name))?.login; return loadFaces(year.folk); });
+  // And some of those names may be one person's: then the year's counted again. (The first time anyone opens
+  // a city that takes GitHub longer than it's waited for above)
+  logins.then(got => {
+    if (year.folk.some(p => !crowd.includes(p))) story.recount(() => countedAgain(year));
+    for (const p of year.folk) p.login ??= got?.[p.c] ?? known.get(authors.indexOf(p.name))?.login;
+    return loadFaces(year.folk);
+  });
   // (its name is on the last page, so it has the length of the telling to get here)
   naming().then(() => { yearPreview(); if (given) { Object.assign(year, called(year, given)); story.renamed(); } });
+}
+// (the faces that are here already go with whoever they're of)
+function countedAgain(was) {
+  const now = yearInfo(YEAR, was.owner, was.repo);
+  for (const p of now.folk) { const q = was.folk.find(q => q.pix && p.ids.includes(q.ids[0])); if (q) p.pix ??= q.pix; }
+  return now;
 }
 // (a year's link has a preview of its own too. It has the year's name on it, so it's drawn after that's given)
 const yearPreview = () => { if (route) fetch(`/api/card/${route[1]}/${route[2]}.png?year=${YEAR}`).catch(() => {}); };
