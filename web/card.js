@@ -5,6 +5,7 @@
 // pixels survive a social network's JPEG recompression and stay crisp on phone screens.
 import { canvasPNG } from './png.js';
 import { fileName, inShort, wordsOf } from './year.js';
+import { nth } from './nth.js';
 import { tr } from './words.js';
 import { loadFace, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 
@@ -161,7 +162,8 @@ function layout(g, format, info, { W, H, full, scale, people }) {
       const l1 = `${p.verb} ${num} ${of}`, l2 = `${at} ${repo}`, room = W - M * 2 - P * 3;
       const np = fit(p.name, z(30), room * 0.6, 600, z(20)), lp = Math.min(fit(l1, z(18), room * 0.6, 400), fit(l2, z(18), room * 0.6, 400));
       const name = short(p.name, np, room * 0.6), where = short(l2, lp, room * 0.6, 400);
-      const textW = Math.max(width(name, np, 600), width(l1, lp), width(where, lp)), textH = np + z(22) * 2;
+      const known = p.title && short(p.title, z(20), room * 0.6);
+      const textW = Math.max(width(name, np, 600), known ? width(known, z(20), 600) : 0, width(l1, lp), width(where, lp)), textH = np + z(22) * (known ? 3 : 2);
       const fs = Math.max(z(56), Math.round(textH));
       const tagW = fs + P * 3 + textW, tagH = P * 2 + fs;
       const urlP = fit(info.url, z(16), W - M * 2 - z(14) * 2, 600, 11), url = short(info.url, urlP, W - M * 2 - z(14) * 2);
@@ -180,8 +182,10 @@ function layout(g, format, info, { W, H, full, scale, people }) {
         face(x + P, y + P, fs);
         const ty = y + P + (fs - textH) / 2;
         text(name, tx, ty + np * 0.9, np, INK, 600);
-        text(l1, tx, ty + np + z(20), lp, SOFT);
-        text(where, tx, ty + np + z(20) + z(22), lp, SOFT);
+        if (known) text(known, tx, ty + np + z(20), z(20), ACCENT, 600);
+        const tl = ty + np + z(known ? 42 : 20);
+        text(l1, tx, tl, lp, SOFT);
+        text(where, tx, tl + z(22), lp, SOFT);
         const ux = stack ? M : W - M - urlW, uy = stack ? y - z(12) - urlH : H - M - urlH;
         panel(ux, uy, urlW, urlH);
         text(url, ux + urlW - z(14), uy + urlH - z(14) - urlP * 0.15, urlP, INK, 600, 'right');
@@ -196,7 +200,9 @@ function layout(g, format, info, { W, H, full, scale, people }) {
         y += fs + 14;
         const np = fit(p.name, 38, iw, 600, 24); y += np; text(short(p.name, np, iw), x, y, np, INK, 600);
         if (p.login) { y += 26; text(`@${p.login}`, x, y, 18, SOFT); }
-        y += 46; text(p.verb, x, y, 20, SOFT);
+        // what they're known for in this city, and what earned it
+        if (p.title) { const tp = fit(p.title, 26, iw, 600, 16); y += 42; text(short(p.title, tp, iw), x, y, tp, ACCENT, 600); y += 4; for (const l of wrap(p.proof, 16, iw, 3)) { y += 22; text(l, x, y, 16, SOFT); } }
+        y += p.title ? 42 : 46; text(p.verb, x, y, 20, SOFT);
         y += 62; text(num, x, y, 64, ACCENT, 600); text(` ${of}`, x + width(num, 64, 600), y, 20, SOFT);
         y += 34; text(at, x, y, 20, SOFT);
         const rp = fit(repo, 24, iw - width(`${at} `, 20));
@@ -210,7 +216,8 @@ function layout(g, format, info, { W, H, full, scale, people }) {
     } else {
       const story = format === 'story', big = story ? 1.7 : 1.2, iw = W - M * 2 - P * 2, z = n => Math.round(n * big);
       const fs = z(84), np = fit(p.name, z(44), iw - fs - P, 600, z(24)), name = short(p.name, np, iw - fs - P);
-      const topH = P * 2 + fs + BORDER * 2;
+      const tp = p.title && fit(p.title, z(28), iw, 600, z(16)), proof = p.title ? wrap(p.proof, z(17), iw, 2) : [];
+      const topH = P * 2 + fs + BORDER * 2 + (p.title ? z(38) + proof.length * z(24) : 0);
       const where = p.where ? wrap(p.where, z(16), iw, story ? 2 : 1) : [];
       const botH = P * 2 + z(22) + z(76) + z(36) + where.length * z(24) + z(26) + z(40);
       bands = { top: (M + topH + 12) / H, bottom: (M + botH + 12) / H };
@@ -221,6 +228,7 @@ function layout(g, format, info, { W, H, full, scale, people }) {
         const tx = x + fs + P + BORDER * 2;
         text(name, tx, M + P + fs * 0.45 + np * 0.35, np, INK, 600);
         if (p.login) text(`@${p.login}`, tx, M + P + fs * 0.45 + np * 0.35 + z(30), z(18), SOFT);
+        if (p.title) { let v = M + P + fs + BORDER * 2 + z(32); text(short(p.title, tp, iw), x, v, tp, ACCENT, 600); for (const l of proof) { v += z(24); text(l, x, v, z(17), SOFT); } }
         const by = H - M - botH;
         panel(M, by, W - M * 2, botH);
         let y = by + P + z(22); text(p.verb, x, y, z(20), SOFT);
@@ -476,10 +484,12 @@ export function drawDays(g, year, page, x, y, c, shown = 1) {
 }
 
 // What someone on the lawn did here, a line or two of it: how much, and where they began
-export function didHere(p, kit) {
-  const n = p.n.toLocaleString('en'), file = p.began && fileName(p.began.p);
-  return [kit.hat === 'crown' ? tr(`${n} commits, the most of anyone`, `一共 ${n} 次提交，最多的一位`) : tr(`${n} commit${p.n === 1 ? '' : 's'} in all`, `一共 ${n} 次提交`),
-    p.first ? tr('the first to come', '第一个来的') : file && tr(`began at ${file}`, `从 ${file} 开始`)].filter(Boolean);
+export function didHere(p) {
+  const n = p.n.toLocaleString('en'), file = p.began && fileName(p.began.p), t = p.title;
+  const count = tr(`${n} commit${p.n === 1 ? '' : 's'} in all`, `一共 ${n} 次提交`);
+  if (t) return [tr(t.en, t.zh), tr(t.proof.en, t.proof.zh), ...(t.counted ? [] : [count])];
+  const came = p.place && tr(`the ${nth(p.place)} to come`, `第 ${p.place.toLocaleString('en')} 位来的`), from = file && tr(`began at ${file}`, `从 ${file} 开始`);
+  return [[came, from].filter(Boolean).join(tr(', ', '，')), count].filter(Boolean);
 }
 
 // One page of the year (year.js's pagesOf): what it's about, big, on a panel in the top corner, and the
@@ -504,13 +514,13 @@ function pageLayout(y, page, format, { W, H, width, fit, short, wrap, panel, tex
     // someone on the lawn, by name: a sign on a post over their head (or under their feet, where the panel's in the way)
     meet(i) {
       const p = y.folk[i], at = gather.head(i), up = H - gather.tall * art, cx = at.x * art, top = up + at.y * art, s = v => z(v * (wide ? 1 : 0.86));
-      const lines = [p.name, ...didHere(p, gather.kits[i])].map((t, k) => [short(t, s(k ? 17 : 21), iw, k ? 400 : 600), s(k ? 17 : 21), k ? 400 : 600]);
+      const lines = [p.name, ...didHere(p)].flatMap((t, k) => (k ? wrap(t, s(17), iw, 3) : [short(t, s(21), iw, 600)]).map(l => [l, s(k ? 17 : 21), k ? 400 : 600, !k ? INK : k === 1 && p.title ? ACCENT : SOFT]));
       const w = Math.ceil(Math.max(...lines.map(([t, px, b]) => width(t, px, b)))) + s(12) * 2, h = lines.reduce((n, l) => n + l[1] * 1.3, 0) + s(9) * 2, post = s(12);
       const x = Math.max(M, Math.min(W - M - w, cx - w / 2)), over = top - post - h, under = over < M + ph + SHADOW * 2 && x < M + PW + SHADOW, v0 = under ? up + at.foot * art + post : over;
       g.fillStyle = INK; g.fillRect(Math.round(cx - 2), under ? v0 - post : v0 + h, 4, post);
       panel(x, v0, w, h);
       let v = v0 + s(9);
-      lines.forEach(([t, px, b], k) => { v += px * 1.3; text(t, x + s(12), v - px * 0.34, px, k ? SOFT : INK, b); });
+      lines.forEach(([t, px, b, color]) => { v += px * 1.3; text(t, x + s(12), v - px * 0.34, px, color, b); });
     },
     // (the city goes round the panel, and has all the rest of the picture)
     bands: wide ? { left: 14 / W, right: 14 / W, top: 14 / H, bottom: (footH + 14) / H, corner: { x: (M + PW + SHADOW + 10) / W, y: (M + ph + SHADOW + 10) / H } } : { top: (M + ph + 12) / H, bottom: (footH + 16) / H },

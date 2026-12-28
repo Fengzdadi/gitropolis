@@ -110,13 +110,13 @@ const CARD = 2;               // bump when the card's look (or its encoding) cha
 const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cardKey = (info, v = CARD) => `cards/v${SCANNER}.${v}/${info.full.toLowerCase()}/${info.sha}.png`;
 // a person's card: their name hashed, so any name makes a plain key
-const PERSON = 2; // bump when only a person's card changes (their face, say), not the repo's
+const PERSON = 3; // bump when only a person's card changes (their face, say), not the repo's
 const personKey = async (info, who) => {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${who.by}\n${who.most}`)));
   return `cards/v${SCANNER}.${CARD}/${info.full.toLowerCase()}/${info.sha}/by${PERSON}/${[...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('')}.png`;
 };
 // a year in review's card: under the commit, like a person's, so it goes when the commit's objects do
-const ANNUAL = 2; // bump when only this card changes
+const ANNUAL = 3; // bump when only this card changes
 // (with the name the year goes by in it: a card drawn before the year had one isn't this one)
 const yearFolder = info => `cards/v${SCANNER}.${CARD}/${info.full.toLowerCase()}/${info.sha}/year${ANNUAL}`;
 const yearKey = (info, year, name) => `${yearFolder(info)}/${year}${name ? `-${name.en.toLowerCase().replace(/[^a-z]+/g, '-')}` : ''}.png`;

@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { yearOf, pagesOf } from '../web/year.js';
 import { CITY_PHRASE, CITY_PHRASE_ZH, reasonZh, troubleZh } from '../web/words.js';
+import { TITLES, ROLES, OWN, calledIn } from '../web/titles.js';
 import { ARCHETYPES } from '../src/classify.mjs';
 
 const wrong = [], HAN = /[\u4e00-\u9fff]/, HOLE = /undefined|null|NaN|\$\d/;
@@ -59,6 +60,21 @@ for (const m of kinds) for (const [kind, terms] of Object.entries(ARCHETYPES)) f
 for (const k of Object.keys(CITY_PHRASE)) if (!HAN.test(CITY_PHRASE_ZH[k] ?? '')) wrong.push(`no Chinese for ${CITY_PHRASE[k]}`);
 for (const [status, en, want] of [[413, 'a/b is too big to scan here (900 MB) — run', '900 MB'], [404, '', '公开'], [502, "couldn't build the city: GitHub said 500", 'GitHub said 500'], [500, undefined, '500']]) if (!troubleZh(status, en).includes(want)) wrong.push(`trouble ${status}: ${troubleZh(status, en)}`);
 
+// ---- what people are called: in every kind of city, in both languages, no two titles alike in one city, and
+// nothing that says whether someone's a man or a woman
+let titles = 0;
+for (const kind of new Set([...Object.keys(CITY_PHRASE), ...Object.keys(TITLES)])) {
+  if (!TITLES[kind] || !CITY_PHRASE[kind]) { wrong.push(`no titles for ${kind}, or no such city`); continue; }
+  for (const role of Object.keys(TITLES[kind])) if (!ROLES.includes(role)) wrong.push(`${kind}: nobody earns ${role}`);
+  const said = [new Set(), new Set()];
+  for (const role of [...ROLES, ...OWN]) {
+    const [en, zh, more] = calledIn(kind, role); titles++;
+    if (!en || HAN.test(en) || !HAN.test(zh ?? '') || more !== undefined) wrong.push(`${kind}'s ${role}: ${en} | ${zh}`);
+    if (/\b(man|men|woman|women|lady|lord|king|queen|master of ceremonies|\w+(man|men|woman))\b/i.test(en) || /[他她男女爷娘哥姐叔婶]/.test(zh)) wrong.push(`${kind}'s ${role} says who they are: ${en} | ${zh}`);
+    [en, zh].forEach((t, k) => { if (said[k].has(t)) wrong.push(`two titles alike in ${kind}: ${t}`); said[k].add(t); });
+  }
+}
+
 // ---- the markup: what's written there for a reader has its Chinese beside it
 const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'), body = html.slice(html.indexOf('<body>')).replace(/<script[\s\S]*?<\/script>/g, '');
 for (const [tag] of body.matchAll(/<[a-z][^>]*>/g)) for (const [en, zh] of [['title', 'data-zh-title'], ['aria-label', 'data-zh-aria-label'], ['placeholder', 'data-zh-placeholder']]) {
@@ -67,4 +83,4 @@ for (const [tag] of body.matchAll(/<[a-z][^>]*>/g)) for (const [en, zh] of [['ti
 for (const [, zh] of body.matchAll(/ data-zh[a-z-]*="([^"]*)"/g)) if (!HAN.test(zh.replace(OURS, '')) && !/^GitHub/.test(zh)) wrong.push(`not Chinese: ${zh}`);
 
 if (wrong.length) { console.log(wrong.map(w => `✗ ${w}`).join('\n')); process.exitCode = 1; }
-else console.log(`words: ${told.size} kinds of page and ${reasons} reasons, all in Chinese too`);
+else console.log(`words: ${told.size} kinds of page and ${reasons} reasons and ${titles} titles, all in Chinese too`);

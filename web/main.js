@@ -17,7 +17,9 @@ import { PERF, HEAP, timed } from './perf.js';
 import { startWaiting } from './waiting.js';
 import { openShareDialog, drawCard } from './card.js';
 import { yearsOf, yearOf, pagesOf, defaultYear, yearNow, called } from './year.js';
-import { crowdOf, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
+import { titlesOf } from './titles.js';
+import { nth } from './nth.js';
+import { crowdOf, learn, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 import { canvasPNG } from './png.js';
 import { LANG, tr, CITY_PHRASE, CITY_PHRASE_ZH, reasonZh, troubleZh } from './words.js';
 
@@ -1013,6 +1015,7 @@ $('#share').onclick = async () => {
   openShare();
 };
 async function openShare() {
+  await sorted(1500);
   const share = shareInfo();
   // (the year's name is thought up, and its link's preview drawn, once its picture is asked for: not for
   // everyone who shares the city. A name that takes too long is left for the next picture)
@@ -1028,12 +1031,12 @@ async function openShare() {
 }
 // the year in review, played in this same city. (Its code is fetched when it's first asked for)
 async function openYear() {
-  const { year, capture, filename } = shareInfo();
   // (the player for its music has to be made here, in the click, or Safari keeps it silent)
   let ctx = null;
   try { if (window.AudioContext && localStorage.getItem('gitropolis.sound') !== 'off') ctx = new AudioContext(); } catch { /* storage blocked, or no more players to be had: it can still be turned on */ }
-  const { openStory } = await import('./story.js');
+  const [{ openStory }] = await Promise.all([import('./story.js'), sorted(2500)]);
   if (document.getElementById('year-story')) return ctx?.close();
+  const { year, capture, filename } = shareInfo();
   // the address is the review's while it's up, so copying it from there shares the year too
   const was = location.href, here = new URL(was);
   for (const k of ['by', 'most']) here.searchParams.delete(k);
@@ -1061,7 +1064,7 @@ const naming = () => asked ??= !route || !YEAR ? Promise.resolve() : fetch(`/api
 // (a city scanned here may be of a private repo, so its card gives the site's address and not the repo's)
 function yearInfo(year, owner, repo) {
   const link = route ? `${shareLink}?year=${year}` : shareLink;
-  const y = called(yearOf(data, year), year === YEAR ? given : null), pages = pagesOf(y, repo), last = lastView(y, pages);
+  const y = called(yearOf(data, year, crowd), year === YEAR ? given : null), pages = pagesOf(y, repo), last = lastView(y, pages);
   // (for the telling: when its commits were made, and when a building went up or came down, in order)
   const inIt = t => t >= y.from && t < y.to, all = [...data.files, ...(data.gone || [])];
   const moves = [...all.filter(f => inIt(f.born)).map(f => [f.born, 1]), ...all.filter(f => inIt(f.died)).map(f => [f.died, -1])].sort((a, b) => a[0] - b[0]);
@@ -1091,7 +1094,7 @@ function viewOf(page, y, last) {
   if (page.files) return { until: y.to, lit: up(all.filter(i => page.files.includes(files[i].p))), close: 2.2 };
   if (page.span) return { until: y.to, lit: up(commits.filter(c => c[0] >= page.span[0] && c[0] < page.span[1]).flatMap(c => c.slice(1))) };
   const them = page.who !== undefined && data.people[page.who]?.[3];
-  if (typeof them === 'number') return { until: y.to, lit: up(all.filter(i => files[i].m === them)) };
+  if (typeof them === 'number') return { until: y.to, lit: up(all.filter(i => files[i].m !== undefined && same[files[i].m] === same[them])) };
   // (a picture of it: with half of them on their way)
   if (page.id === 'moved' && data.years[y.year].went) return { until: y.to, moving: MOVE.clear + MOVE.over * 0.5 + MOVE.fly * 0.5, went: data.years[y.year].went };
   // (nobody at work: the city's snowed in)
@@ -1203,7 +1206,8 @@ function shareInfo() {
 // Everyone who made a commit, in the order they came (not only those a building is named for). A film
 // can show them arriving, and name the busiest: on a sign over the building each began at, when it's
 // one of the city's and was standing by the time they came. hold: how long a sign is up, along the timeline.
-const crowd = crowdOf(data), pace = paceOf(crowd, data); // (pace: a people film's clock)
+// (pace: a people film's clock. Both are made again when GitHub says two names are one person: see sortOut)
+let crowd = crowdOf(data), pace = paceOf(crowd, data);
 function crowdFilm(signs, hold) {
   const named = signs ? namedOf(crowd, signs, hold, p => p.f >= 0 && B[p.f].w > 0.01 && B[p.f].born <= p.at) : [], spot = new THREE.Vector3();
   // who has come by `on` of the telling, and the signs up then, each with its spot as a share of the
@@ -1643,13 +1647,13 @@ function hover(e) {
   const row = (...parts) => { const d = document.createElement('div'); for (const [k, v] of parts) { if (k) { const s = document.createElement('span'); s.textContent = k; d.append(s, ' '); } d.append(v); } return d; };
   const name = document.createElement('b'); name.textContent = f.p;
   // a person: their face and their name
-  const who = (k, a) => { const d = row([k, authors[a]]); d.classList.add('who'); d.insertBefore(faceEl(a), d.lastChild); return d; };
+  const who = (k, a) => { const d = row([k, authors[same[a]]]); d.classList.add('who'); d.insertBefore(faceEl(same[a]), d.lastChild); return d; };
   tip.replaceChildren(name,
     row([tr('lines', '行数'), `${f.loc.toLocaleString()} · `], [tr('commits', '提交'), String(f.churn)]),
     ...(f.gone ? [] : [row([tr('imports', '引用'), `${f.imp.length} · `], [tr('imported by', '被引用'), String(inDeg[hoverId])])]),
     row([tr('born', '建于'), `${fmtDate(f.born)} · `], [tr('last edit', '最近改动'), fmtDate(f.last)]),
     ...(f.b !== undefined ? [who(tr('built by', '建造者'), f.b)] : []),
-    ...(f.m !== undefined ? [who(tr('most commits', '提交最多'), f.m)] : []),
+    ...(f.m !== undefined && same[f.m] !== same[f.b] ? [who(tr('most commits', '提交最多'), f.m)] : []),
     ...(f.gone ? [row([tr('deleted', '拆于'), fmtDate(f.died)])] : []),
     ...(hoverLabel >= 0 ? [row([tr('district', '街区'), `${labelSource[hoverLabel].path} · ${labelMembers[hoverLabel].filter(i => i < LIVE).length.toLocaleString()} ${tr('files', '个文件')}`])] : []));
   tip.style.display = 'block';
@@ -1687,14 +1691,28 @@ addEventListener('keydown', e => { if (e.code === 'Escape' && !whoEscape()) focu
 // were recorded has none, and one built by one person has nothing to pick between.)
 const authors = data.authors || [];
 const faces = data.faces || [];
-const OWN = { b: f => f.b, m: f => f.m ?? f.b }; // whose a building is: who built it, or who made the most of its commits
+const OWN = { b: f => same[f.b], m: f => same[f.m ?? f.b] }; // whose a building is: who built it, or who made the most of its commits
+// Someone may have committed under two names: they're one person here, shown by the name with the most
+// commits. same: each author as who they're shown as; person: them as the crowd has them (their title,
+// and all their commits; none for a bot). Sorted out again when the site has said whose account is whose
+let same, person, people;
 const tally = {};
-for (const m in OWN) {
-  tally[m] = authors.map(() => 0);
-  for (let i = 0; i < LIVE; i++) { const k = OWN[m](files[i]); if (k !== undefined) tally[m][k]++; }
+function sortOut() {
+  crowd = titlesOf(crowdOf(data), data, layout?.kind ?? data.identity?.city); pace = paceOf(crowd, data);
+  same = authors.map((_, k) => k); person = new Map();
+  for (const p of crowd) if (p.who.length) {
+    const [as] = p.who.sort((x, y) => (faces[y]?.n ?? 0) - (faces[x]?.n ?? 0));
+    for (const k of p.who) same[k] = as;
+    person.set(as, p);
+  }
+  for (const m in OWN) {
+    tally[m] = authors.map(() => 0);
+    for (let i = 0; i < LIVE; i++) { const k = OWN[m](files[i]); if (k !== undefined) tally[m][k]++; }
+  }
+  people = authors.map((a, k) => k).filter(k => tally.b[k] || tally.m[k])
+    .sort((x, y) => tally.b[y] - tally.b[x] || tally.m[y] - tally.m[x] || x - y);
 }
-const people = authors.map((a, k) => k).filter(k => tally.b[k] || tally.m[k])
-  .sort((x, y) => tally.b[y] - tally.b[x] || tally.m[y] - tally.m[x] || x - y);
+sortOut();
 let mode = params.has('most') ? 'm' : 'b', whoOpen = false;
 const whoBtn = $('#who'), whoPanel = $('#builders'), whoFind = $('#who-find'), whoBody = $('#builders .body');
 const whoBack = $('#builders .back'), whoTitle = $('#builders .title');
@@ -1773,7 +1791,7 @@ function syncWho() {
 const tag = (name, cls, text) => { const e = document.createElement(name); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 function listWho() {
   const q = whoFind.value.trim().toLowerCase();
-  const all = q ? people.filter(k => authors[k].toLowerCase().includes(q)) : people, match = all.slice(0, WHO_ROWS);
+  const all = q ? people.filter(k => (person.get(k)?.who ?? [k]).some(a => authors[a].toLowerCase().includes(q))) : people, match = all.slice(0, WHO_ROWS);
   const rows = match.map(k => {
     const r = tag('div', 'row'), b = tag('button');
     b.title = tr(`Light up ${authors[k]}'s buildings`, `点亮 ${authors[k]} 盖的楼`);
@@ -1791,7 +1809,7 @@ function listWho() {
 }
 const ym = t => fmtDate(t);
 function cardWho(k) {
-  const f = faces[k] || {};
+  const f = lifeOf(k);
   const top = tag('div', 'who');
   const id = tag('div', 'id');
   id.append(tag('b', '', authors[k]));
@@ -1811,18 +1829,27 @@ function cardWho(k) {
     b.onclick = () => setMode(m);
     stats.append(b);
   }
+  // what they're known for here, or, for most, when they came
+  const p = person.get(k), t = p?.title, fame = t || p?.place ? tag('div', 'known') : null;
+  if (t) fame.append(tag('b', '', tr(t.en, t.zh)), tag('small', '', tr(t.proof.en, t.proof.zh)));
+  else fame?.append(tag('small', '', tr(`the ${nth(p.place)} to come`, `第 ${p.place.toLocaleString()} 位来的`)));
   const spots = whereOf(k);
   const share = tag('button', 'share', tr('share their buildings', '分享这些楼'));
   share.onclick = () => $('#share').click();
-  whoBody.replaceChildren(top, stats, tag('div', 'sum', tr(`of ${LIVE.toLocaleString()} buildings${spots.length ? ` · in ${spots.join(' · ')}` : ''}`, `全城共 ${LIVE.toLocaleString()} 栋${spots.length ? ` · 分布：${spots.join(' · ')}` : ''}`)),
+  whoBody.replaceChildren(top, ...(fame ? [fame] : []), stats, tag('div', 'sum', tr(`of ${LIVE.toLocaleString()} buildings${spots.length ? ` · in ${spots.join(' · ')}` : ''}`, `全城共 ${LIVE.toLocaleString()} 栋${spots.length ? ` · 分布：${spots.join(' · ')}` : ''}`)),
     ...(pix && layout ? [share] : []));
+}
+// how many commits someone made, and when their first and last were, under all their names
+function lifeOf(k) {
+  const p = person.get(k), all = (p?.who ?? [k]).map(a => faces[a]).filter(f => f?.t);
+  return all.length ? { n: p?.n ?? all[0].n, t: [Math.min(p?.t ?? Infinity, ...all.map(f => f.t[0])), Math.max(...all.map(f => f.t[1]))] } : {};
 }
 // what a share card says about one person
 function personInfo(k) {
-  const f = faces[k] || {}, v = known.get(k);
+  const f = lifeOf(k), v = known.get(k), t = person.get(k)?.title;
   const year = t => new Date(t * 1000).getFullYear();
   return {
-    name: authors[k], initial: initialOf(k),
+    name: authors[k], initial: initialOf(k), ...(t && { title: tr(t.en, t.zh), proof: tr(t.proof.en, t.proof.zh) }),
     login: v?.login, img: v?.img,
     n: tally[mode][k], of: LIVE, most: mode === 'm', verb: mode === 'b' ? tr('built', '盖了') : tr('made the most commits on', '提交最多的有'),
     where: whereOf(k).join(' · ') || null,
@@ -1848,12 +1875,22 @@ let ghTired = false; // GitHub said no more for now
 // On the hosted site everyone's login comes at once, from the site (it has GitHub's answers for this
 // city: the Worker's faces()), and GitHub is only asked about someone it couldn't say anything of
 const avatarOf = login => `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=64`;
-let told = !route || params.has('card') || !(faces.some(f => f && !f.u) || data.people?.some(p => p[5]));
+let told = !route || (params.has('card') && !params.has('by') && !params.has('year')) || !(faces.some(f => f && !f.u) || data.people?.some(p => p[5]));
 const logins = told ? Promise.resolve() : fetch(`/api/faces/${route[1]}/${route[2]}`).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(got => {
-  faces.forEach((f, k) => { if (f && !f.u && f.c in got) known.set(k, got[f.c] && { login: got[f.c], img: avatarOf(got[f.c]) }); });
+  if (!CARD) faces.forEach((f, k) => { if (f && !f.u && f.c in got) known.set(k, got[f.c] && { login: got[f.c], img: avatarOf(got[f.c]) }); });
   told = true;
+  // (and names that turn out to be one account's are one person)
+  const before = crowd.length;
+  learn(data, got);
+  if (crowdOf(data).length < before) {
+    sortOut();
+    whoBtn.hidden = people.length < 2;
+    if (lit >= 0) light(same[lit]); else if (whoOpen) syncWho();
+  }
   return got;
 });
+// (what's told about people waits for that, but not for long)
+const sorted = ms => Promise.race([logins, new Promise(r => setTimeout(r, ms))]);
 // (ask: false never asks GitHub, only says what's known already)
 function whoIs(k, ask = true) {
   if (known.has(k)) return Promise.resolve(known.get(k));
@@ -1862,7 +1899,7 @@ function whoIs(k, ask = true) {
   // a card drawn headless for a link preview is handed the face of the person it's for ("login/id"),
   // looked up by the site; it asks GitHub nothing itself
   if (params.get('card')) {
-    const m = authors[k] === params.get('by') && /^([A-Za-z0-9-]{1,39})\/(\d{1,12})$/.exec(params.get('face') || '');
+    const m = k === same[authors.indexOf(params.get('by'))] && /^([A-Za-z0-9-]{1,39})\/(\d{1,12})$/.exec(params.get('face') || '');
     return Promise.resolve(settle(m ? { login: m[1], img: `https://avatars.githubusercontent.com/u/${m[2]}?v=4&s=64` } : null));
   }
   if (f?.u) return Promise.resolve(settle({ login: f.u, img: avatarOf(f.u) }));
@@ -1924,12 +1961,12 @@ if (people.length > 1) {
     e.preventDefault(); // (or the b lands in the search box it opens)
     showWho(!whoOpen);
   });
-  const k = authors.indexOf(params.get('by'));
+  const k = same[authors.indexOf(params.get('by'))] ?? -1;
   if (k >= 0 && people.includes(k)) { showWho(true); light(k); }
   // a sign names who founded its district: whoever built the most of it
   labelEls.forEach(({ el }, d) => {
     const n = new Map();
-    for (const i of labelMembers[d]) if (i < LIVE && files[i].b !== undefined) n.set(files[i].b, (n.get(files[i].b) || 0) + 1);
+    for (const i of labelMembers[d]) if (i < LIVE && files[i].b !== undefined) n.set(OWN.b(files[i]), (n.get(OWN.b(files[i])) || 0) + 1);
     const [top] = [...n].sort((x, y) => y[1] - x[1])[0] ?? [];
     if (top !== undefined) el.prepend(faceEl(top, 'quiet'));
   });
@@ -2363,6 +2400,7 @@ async function record() {
 // for it to be posted back (&post=1). ?card=brand is the site's own picture, no repo named.
 if (CARD && pix && layout) {
   if (params.has('year')) await naming();
+  if (params.has('year') || params.has('by')) await sorted(10000);
   // ?card=social is the site's own picture at GitHub's 1280×640 for the repository's social preview
   const social = CARD === 'social', brand = CARD === 'brand' || social;
   const format = social ? 'social' : CARD === 'brand' ? 'brand' : CARD === 'og' ? 'landscape' : CARD;
