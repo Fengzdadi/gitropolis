@@ -112,7 +112,7 @@ Pull requests are reviewed as time allows. A pull request that isn't merged isn'
 
 `deploy/cloudflare/` is what runs gitropolis.dev. You can run it with `npx wrangler dev` there to work on the Worker, but deploying is done by the maintainer (`npm run deploy` there, which only goes ahead from a clean checkout of what `main` is on GitHub). A deploy replaces the scan containers whatever they're doing, so the Worker asks again when one goes away in the middle of a scan (`worker/scanner.js`, checked by `test/scanner.mjs`).
 
-The hosted site has Claude name a year in review (`worker/naming.js`: what it's told, the rules it's given, and the checks a name has to pass). That needs the secret `ANTHROPIC_API_KEY`; without it, or when no name passes, the year goes by the name `web/year.js` gives it. After changing the rules, read what comes of them with `node try-names.mjs` there, and bump `NAMING` if every year should be named again. A new fact in `traitsOf` needs its name and proof in both languages, and the proof has to make sense under any name.
+The hosted site can have Claude name a year in review (`worker/naming.js`: what it's told, the rules it's given, and the checks a name has to pass). That needs the secret `ANTHROPIC_API_KEY`; without it, or when no name passes, the year goes by the name `web/year.js` gives it. After changing the rules, read what comes of them with `node try-names.mjs` there, and bump `NAMING` if every year should be named again. A new fact in `traitsOf` needs its name and proof in both languages, and the proof has to make sense under any name.
 
 ## Security
 
