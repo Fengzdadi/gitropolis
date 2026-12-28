@@ -6,6 +6,7 @@
 // Music goes with it, unless it's turned off; what's saved or shared has none.
 // (What the pages say: year.js. How the pictures look: card.js. The city's side of it: main.js's yearStage.
 // The music: tune.js and band.js.)
+import { notable } from './titles.js';
 import { drawPage, yearWords, openShareDialog, didHere, drawDays, daysTall, weeks } from './card.js';
 import { inShort } from './year.js';
 import { tr } from './words.js';
@@ -15,7 +16,7 @@ const HOLD = { opening: 3.6, people: 7.6 }, USUAL = 4; // how long a page stays,
 const TOP = 44, FOOT = 56, NEXT = 56; // the bars over the city, and on the last page the row over the lower one, in pixels (as index.html has them)
 const M = 36, PANEL = 384; // the panel, in its design's units (as card.js has the card's)
 const ARRIVE = 2.4, CHEER = 3.6; // the people: they've all set off by, and the cheer goes round at
-const MEET = CHEER + 1.3, STAY = 2.8; // whoever did the most is introduced at; and how long the telling waits when someone's been poked
+const MEET = CHEER + 1.3, HELLO = 2.2, STAY = 2.8; // the first of those with a title is introduced at, and how long each is up; and how long the telling waits when someone's been poked
 const BACK = 2.6; // the long quiet: when it's said that somebody came back
 const TURN = 4.4; // round the clock: how long the night takes to go round
 const NOW = -1; // among the pictures to save, what's on the screen
@@ -98,6 +99,8 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   }
   // Anyone on the lawn can be met: a sign goes up over them with their name and what they did here (all of it
   // counted: see kitsOf for what they've brought), and when they've been poked, they jump. i: who (-1: nobody)
+  // Three of them are introduced, one after the other, till someone's met by hand (greeted: who)
+  const greeted = notable(year.folk, 3);
   let met = -1, visit = 0, friend = -1; // visit: how many seconds more the telling waits; friend: who was met last
   function meet(i, poked = false) {
     if (poked && i >= 0 && !calm) gather.poke(i);
@@ -106,8 +109,8 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
     sign.classList.toggle('on', i >= 0);
     if (i < 0) return;
     friend = i;
-    const p = year.folk[i], at = gather.head(i), did = didHere(p, gather.kits[i]);
-    sign.replaceChildren(...[p.name, ...did].map((s, k) => { const el = document.createElement(k ? 'span' : 'b'); el.textContent = s; return el; }));
+    const p = year.folk[i], at = gather.head(i), did = didHere(p);
+    sign.replaceChildren(...[p.name, ...did].map((s, k) => { const el = document.createElement(k ? 'span' : 'b'); el.textContent = s; if (k === 1 && p.title) el.className = 'title'; return el; }));
     const half = sign.offsetWidth / 2, x = Math.min(innerWidth - half - 8, Math.max(half + 8, at.x));
     Object.assign(sign.style, { left: `${Math.round(x - half)}px`, bottom: `${Math.round(FOOT + gather.tall - at.y + at.jump + 6)}px` });
     sign.style.setProperty('--up', `${Math.round(at.jump + 6)}px`); // (its post is as long as they jump high: they never go behind it)
@@ -235,7 +238,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
   }
   // The bar can be taken hold of: to any moment of any page (f: how far through it, 0..1). What a page has
   // set going by then is set going again, and what it hadn't yet is put away.
-  const lasts = () => travel + (HOLD[pages[at].id] ?? USUAL);
+  const lasts = () => travel + (HOLD[pages[at].id] ?? USUAL) + (pages[at].id === 'people' ? Math.max(0, greeted.length - 1) * HELLO : 0);
   function seek(i, f) {
     const back = i === at && Object.values(done).some(when => when > f * lasts() + 0.01);
     if (i !== at || back) go(i, true);
@@ -291,7 +294,7 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
       lawn.style.transform = `translateY(${Math.round((1 - ease(green)) * gather.tall)}px)`;
       lawn.style.filter = stage.dark ? `brightness(${1 - 0.6 * stage.dark})` : ''; // (day may only be breaking)
       lawn.style.visibility = green ? 'visible' : 'hidden';
-      if (up) once('meet', there >= MEET && met < 0, () => { const i = gather.kits.findIndex(k => k.hat === 'crown'); if (i >= 0) meet(i, true); });
+      if (up) greeted.forEach((i, j) => once(`meet${j}`, there >= MEET + j * HELLO && !('own' in done) && met === (greeted[j - 1] ?? -1), () => meet(i, true)));
       if (!up && met >= 0) meet(-1);
       if (up && (!still || drag || calm || visit)) {
         const n = year.folk.length;
@@ -387,9 +390,9 @@ export function openStory({ year, capture, filename, stage, closed, ctx, next })
       // (on the lawn it's someone being poked, and the telling waits a moment for them)
       const i = e.detail ? under(e) : -1;
       if (i < 0) return go(at + d);
-      done.meet ??= t; meet(i, true); visit = STAY;
+      done.own ??= t; meet(i, true); visit = STAY;
     };
-    b.onpointermove = e => { if (e.pointerType !== 'mouse') return; const i = under(e); b.style.cursor = i < 0 ? '' : 'pointer'; if (i >= 0) meet(i); else if (!visit && met >= 0) meet(-1); };
+    b.onpointermove = e => { if (e.pointerType !== 'mouse') return; const i = under(e); b.style.cursor = i < 0 ? '' : 'pointer'; if (i >= 0) { done.own ??= t; meet(i); } else if (!visit && met >= 0 && 'own' in done) meet(-1); };
   }
   // the bar: pressed, it goes there; dragged, it follows. (Once a frame at most: a page turned to is worked
   // out anew)

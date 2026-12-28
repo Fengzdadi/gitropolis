@@ -21,14 +21,14 @@ export function defaultYear(data, now = new Date()) {
 
 // Buildings are counted as the city counts them: a file standing or since deleted, from the day it was
 // added. (Their sizes are today's: how long a file was back then isn't known, so nothing here says so.)
-export function yearOf(data, year) {
+export function yearOf(data, year, crowd = crowdOf(data)) {
   const y = data.years?.[year];
   if (!y?.n) return null;
   const from = startOf(year), to = startOf(year + 1), within = t => t >= from && t < to;
   const all = [...data.files, ...(data.gone || [])];
   const before = all.filter(f => f.born < from && !(f.died < from)).length;
   const built = all.filter(f => within(f.born)).length, torn = all.filter(f => within(f.died)).length;
-  const here = new Set(y.w), folk = crowdOf(data).filter(p => p.ids.some(i => here.has(i)));
+  const here = new Set(y.w), folk = crowd.filter(p => p.ids.some(i => here.has(i)));
   const began = Math.min(data.firstCommit || Infinity, data.people?.[0]?.[0] ?? Infinity, data.start), founded = yearAt(began) === year;
   const v = {
     year, commits: y.n, months: y.m, part: !!y.part,

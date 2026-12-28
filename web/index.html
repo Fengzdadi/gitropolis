@@ -182,6 +182,9 @@
   #builders .id a:hover { text-decoration: underline; }
   #builders .id a[hidden] { display: none; }
   #builders .id small { font-size: var(--t-small); color: #4a4458; }
+  #builders .known { display: grid; gap: 2px; padding: 5px 10px 6px; border-left: 4px solid #f2c14e; background: #e9e2d0; overflow-wrap: anywhere; }
+  #builders .known b { font-size: var(--t); font-weight: 400; color: #c0413b; }
+  #builders .known small { font-size: var(--t-small); color: #4a4458; }
   #builders .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #builders .stats button { all: unset; cursor: pointer; display: grid; padding: 4px 10px 6px; border: 2px solid #14121c; }
   #builders .stats button:hover { background: #e9e2d0; }
@@ -302,11 +305,12 @@
   #year-story .ys-days { position: static; display: block; margin-top: calc(var(--u) * 14); }
   #year-story .ys-days[hidden] { display: none; }
   #year-story .ys-lawn { bottom: 56px; image-rendering: pixelated; }
-  #year-story .ys-name { position: absolute; z-index: 2; pointer-events: none; visibility: hidden; box-sizing: border-box; max-width: min(340px, calc(100vw - 16px)); margin: 0; padding: 6px 10px; background: #f2efe9; color: #14121c; border: 3px solid #14121c; box-shadow: 3px 3px 0 #14121c; font-size: var(--t); line-height: 1.45; }
+  #year-story .ys-name { position: absolute; z-index: 2; pointer-events: none; visibility: hidden; box-sizing: border-box; width: max-content; max-width: min(340px, calc(100vw - 16px)); margin: 0; padding: 6px 10px; background: #f2efe9; color: #14121c; border: 3px solid #14121c; box-shadow: 3px 3px 0 #14121c; font-size: var(--t); line-height: 1.45; }
   #year-story .ys-name.on { visibility: visible; animation: ys-name .18s steps(3); }
   #year-story .ys-name::after { content: ''; position: absolute; top: 100%; left: calc(var(--post) - 4px); width: 3px; height: var(--up); background: #14121c; }
   #year-story .ys-name :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #year-story .ys-name span { color: #4a4458; }
+  #year-story .ys-name span { color: #4a4458; white-space: normal; overflow-wrap: anywhere; }
+  #year-story .ys-name .title { color: #c0413b; }
   @keyframes ys-name { from { transform: translateY(8px); } }
   #year-story .ys-card { z-index: 1; top: 44px; opacity: 0; clip-path: inset(0 0 100% 0); }
   #year-story .ys-card.on { opacity: 1; clip-path: inset(0); transition: clip-path .7s cubic-bezier(.3, .8, .3, 1); }
@@ -471,6 +475,9 @@
 <link rel="modulepreload" href="waiting.js">
 <link rel="modulepreload" href="card.js">
 <link rel="modulepreload" href="people.js">
+<link rel="modulepreload" href="titles.js">
+<link rel="modulepreload" href="specials.js">
+<link rel="modulepreload" href="nth.js">
 <link rel="modulepreload" href="year.js">
 <link rel="modulepreload" href="png.js">
 </head>

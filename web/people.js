@@ -31,13 +31,13 @@ function lookOf(p) {
 // names with one login are one person, and so is a name without one that is somebody's login ("ann-h",
 // from the days before she set her name). They came when the first of the names did, and go by the one
 // with the most commits. ids: their places in the scan's list, one for each of the names; c: a commit of
-// theirs, by which GitHub can tell whose it is. first: they made the repo's first commit (not known when
+// theirs, by which GitHub can tell whose it is; who: their places in authors. first: they made the repo's first commit (not known when
 // only part of its history was read); began: the file they began at, as the scan has it.
 export function crowdOf(data) {
   const span = Math.max(1, data.end - data.start), authors = data.authors || [], faces = data.faces || [];
   const all = (data.people || []).map(([t, n, f, who, login, c], i) => {
     const own = typeof who === 'number';
-    return { name: own ? authors[who] : who, login: (own && faces[who]?.u) || login, c: own ? faces[who]?.c : c, t, at: Math.min(1, Math.max(0, (t - data.start) / span)), n, f, ids: [i], first: !i && !data.truncated, began: data.files?.[f] ?? null };
+    return { name: own ? authors[who] : who, login: (own && faces[who]?.u) || login, c: own ? faces[who]?.c : c, who: own ? [who] : [], t, at: Math.min(1, Math.max(0, (t - data.start) / span)), n, f, ids: [i], first: !i && !data.truncated, began: data.files?.[f] ?? null };
   }).filter(p => p.name && !/\[bot\]$/i.test(p.name));
   const logins = new Set(all.flatMap(p => p.login ? [p.login.toLowerCase()] : [])), one = new Map();
   return all.filter(p => {
@@ -46,10 +46,20 @@ export function crowdOf(data) {
     const q = one.get(key);
     if (!q) { one.set(key, Object.assign(p, { most: p.n })); return true; }
     if (p.n > q.most) { q.name = p.name; q.most = p.n; }
-    q.n += p.n; q.login ??= p.login; q.ids.push(...p.ids);
+    q.n += p.n; q.login ??= p.login; q.ids.push(...p.ids); q.who.push(...p.who);
     if (q.f < 0) { q.f = p.f; q.began = p.began; }
     return false;
   });
+}
+// What GitHub said about whose account made a commit (logins: commit -> login), put with the people the
+// scan has: names that turn out to be one account's are then one person (crowdOf).
+export function learn(data, logins) {
+  const faces = data.faces || [];
+  for (const p of data.people || []) {
+    const f = typeof p[3] === 'number' ? faces[p[3]] : null, u = !p[4] && !f?.u && logins[f ? f.c : p[5]];
+    if (u) p[4] = u;
+  }
+  for (const f of faces) if (f && !f.u && logins[f.c]) f.u = logins[f.c];
 }
 // how many of a sorted list are at or before v
 function upTo(list, v, of = x => x) {
@@ -217,7 +227,7 @@ export function kitsOf(crowd) {
   return crowd.map(p => ({ hat: hats.get(p) ?? null, hand: p.first && crowd.length > 2 ? 'flag' : p.n === 1 ? 'brick' : p.began ? toolFor(p.began) : null }));
 }
 const WORKS = new Set(['cfg', 'lock', 'sh', 'hcl', 'yaml', 'jsonnet', 'nix', 'tmpl']), RUNS = new Set(['build', 'deploy', 'manifest', 'config']);
-function toolFor({ lang, a, g }) {
+export function toolFor({ lang, a, g }) {
   const r = a?.r;
   if (r === 'test') return 'net';
   if (r === 'style' || lang === 'css' || lang === 'html') return 'brush';
