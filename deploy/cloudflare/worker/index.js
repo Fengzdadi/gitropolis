@@ -13,6 +13,7 @@ import puppeteer from '@cloudflare/puppeteer';
 import Anthropic from '@anthropic-ai/sdk';
 import { badgeSVG } from './badge.js';
 import { NAMING, briefOf, nameYear, stillGood } from './naming.js';
+import { askScanner } from './scanner.js';
 import { SCANNER } from '../container/version.mjs';
 
 export class Scanner extends Container {
@@ -82,20 +83,14 @@ async function city(owner, repo, req, env, ctx) {
   // a new scan costs a container minute: a few per visitor per minute is plenty
   const ip = req.headers.get('cf-connecting-ip') || 'unknown';
   if (env.SCAN_LIMIT && !(await env.SCAN_LIMIT.limit({ key: ip })).success) return json(429, { error: 'too many new cities at once — try again in a minute' });
-  const scanner = env.SCANNER.getByName(slot(info.full.toLowerCase()));
   let res;
-  try {
-    res = await Promise.race([
-      scanner.fetch(`http://scanner/scan?repo=${encodeURIComponent(info.full)}`),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('the scanner took too long to answer')), SCAN_WAIT)),
-    ]);
-  } catch (err) { return json(502, { error: `couldn't build the city: ${err.message}` }); }
+  try { res = await askScanner(() => env.SCANNER.getByName(slot(info.full.toLowerCase())), info.full, SCAN_WAIT); } catch (err) { return json(502, { error: `couldn't build the city: ${err.message}` }); }
   if (res.status === 503) return json(503, { error: 'every city builder is busy — try again in a few minutes' }, { 'retry-after': '120' });
-  if (!res.ok) return json(502, { error: `couldn't build the city: ${(await res.text()).slice(0, 300)}` });
-  const body = await res.text();
+  if (res.status !== 200) return json(502, { error: `couldn't build the city: ${res.text.slice(0, 300)}` });
+  const body = res.text;
   // a container still on the image from before a deploy: its city is shown, but not kept as this
   // version's, and without the tag (a browser holding it would be told its old city is current)
-  if (res.headers.get('x-scanner-version') !== String(SCANNER)) return new Response(body, { headers: { 'content-type': 'application/json', 'x-city-cache': 'old-scanner', ...headers, 'cache-control': 'no-store' } });
+  if (res.version !== String(SCANNER)) return new Response(body, { headers: { 'content-type': 'application/json', 'x-city-cache': 'old-scanner', ...headers, 'cache-control': 'no-store' } });
   // keep the city, then its summary and its share card (which reads the city back through the API),
   // and let go of the repo's commits that are no longer wanted (never this one, and never in the way)
   ctx.waitUntil((async () => {
