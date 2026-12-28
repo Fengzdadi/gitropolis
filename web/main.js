@@ -86,6 +86,9 @@ globalThis.gc?.();
 const BASE_HEAP = performance.memory ? performance.memory.usedJSHeapSize / 1e6 : 0; // after loading + parsing city.json
 const span = Math.max(1, data.end - data.start);
 const t01 = t => (t - data.start) / span;
+// where the clock stands when everything begun by then (0..1 of the way) is up. (Before the first commit it's
+// out of reach of any of it: not even the land's laid)
+const clockOf = v => v < 0 ? -1 : Math.min(1, v * 0.97 + 0.03);
 // The files deleted lately stand in the city too, until the day they went: then they come down and
 // leave a cleared lot. Lately is the window the scanner calls a file new in; the most recent go
 // first when there are many (never more lots than a quarter of the city's buildings).
@@ -382,6 +385,7 @@ if (layout?.camera) { planCamera(layout.camera); controls.update(); }
 const shared = {
   uTime: { value: 0 },
   uTimeline: { value: 0 },
+  uLand: { value: 0 }, uPaved: { value: 2 }, // the land's clock, and how many of the streets are laid by it (streets.js: landClock)
   uUntil: { value: 9 }, // a picture of the city as it stood on a day: when that was, along the timeline (9: no such day)
   uStory: { value: 0 }, uFade: { value: 1 }, uMoved: { value: 0 }, // the year in review (yearStage): 1 while it raises the buildings; how far the unlit ones have receded; goes up when a building moves
   uNight: { value: 0 }, uLamps: { value: 0 }, // also the year in review's: how far night has fallen, and the share of the buildings with a light on in it
@@ -823,7 +827,7 @@ if (NEON) {
         vec4 w = modelMatrix * vec4(xz.x, aX.z, xz.y, 1.);
         vec4 mv = viewMatrix * w;
         vW = w.xyz; vDir = sign(aX.y);
-        vA = uTimeline < aX.w ? 0.0 : (uFocus >= 0.0 ? 0.25 : 1.0);
+        vA = uTimeline < aX.w * 0.97 + 0.03 ? 0.0 : (uFocus >= 0.0 ? 0.25 : 1.0);
         gl_PointSize = uSize * uPixel / -mv.z;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -1300,10 +1304,12 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
   shared.uNight.value = view?.night || view?.turn ? 1 : 0; shared.uLamps.value = view?.night ?? view?.turn ?? 0; shared.uTurn.value = 0;
   shared.uStory.value = 0; shared.uFade.value = 1; shared.uMoved.value++;
   // (what's in front of the ones it's about, down out of the way: see yearStage's lower)
-  const raised = studio?.raised?.();
+  const raised = studio?.raised?.(), grounded = studio?.grounded?.();
+  studio?.ground?.(null);
   if (view?.low?.size) {
     shared.uStory.value = 1;
-    studio.raise(Float32Array.from(files, (f, i) => f.born <= view.until && !(f.gone && f.died <= view.until) ? view.low.get(i) ?? 1 : 0));
+    const up = Float32Array.from(files, f => f.born <= view.until && !(f.gone && f.died <= view.until) ? 1 : 0);
+    studio.raise(up.map((u, i) => u * (view.low.get(i) ?? 1)), up);
   }
   staged = true; playing = false;
   camera.left = -ISO_H * artW / artH; camera.right = -camera.left;
@@ -1338,7 +1344,7 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
     still() {
       const over = view ? t01(view.until) : 1;
       if (over < 1) shared.uUntil.value = over;
-      setTimeline(over < 0 ? 0 : over < 1 ? over * 0.97 + 0.03 : 1);
+      setTimeline(over < 1 ? clockOf(over) : 1);
       const was = shared.uFiner.value; shared.uFiner.value = m;
       try { calm(); return pix.capture(artW * m, artH * m); } finally { shared.uFiner.value = was; }
     },
@@ -1351,7 +1357,7 @@ function stageCity(artW, artH, bands, { signs = 0, hold = 0, view = null } = {})
       return { img: pix.capture(artW, artH), date: fmtDate(data.start + at * span), crowd: crowdAt(u) };
     },
     end() {
-      studio?.raise?.(raised);
+      studio?.raise?.(...raised ?? [null]); studio?.ground?.(grounded ?? null);
       shared.uUntil.value = keep.until; shared.uStory.value = keep.story; shared.uFade.value = keep.fade; shared.uMoved.value++;
       shared.uWork.value = keep.work; cranes?.set(keep.cranes);
       shared.uMove.value = keep.move; shared.uSnow.value = keep.snow; shared.uNight.value = keep.night; shared.uLamps.value = keep.lamps; shared.uTurn.value = keep.turn;
@@ -1386,9 +1392,11 @@ function yearStage() {
   const short = new Float32Array(N).fill(1); // how much of its height each may have: see lower
   let low = null, bent = false;
   let pointing = false; // the lit ones are few enough for an arrow each: see light
+  let ground = null; // the land's clock: what opens on a day is laid block after block, and only then built on (it starts wherever the telling does)
+  const settled = studio?.settled;
   const down = new Float32Array(N); // (seconds a building has left to stay down: see finale)
   if (keep.tl >= 1) at = data.end + 1;
-  studio?.raise?.(rise);
+  studio?.raise?.(rise, up);
   shared.uStory.value = 1; shared.uFade.value = 0; shared.uFocus.value = N; shared.uLit.value = 1;
   focusAttr.fill(1); marks.material.uniforms.uMarks.value = 0; focusChanged();
   const standing = i => files[i].born <= at && !(files[i].gone && files[i].died <= at);
@@ -1411,7 +1419,7 @@ function yearStage() {
       }
       at = t;
       const v = t01(t);
-      shared.uUntil.value = v; shared.uTimeline.value = v < 0 ? 0 : Math.min(1, v * 0.97 + 0.03);
+      shared.uUntil.value = v; shared.uTimeline.value = clockOf(v);
     },
     // where the camera should be to show a page's view, clear of what's written over it
     shot(view, bands) {
@@ -1439,8 +1447,13 @@ function yearStage() {
     // everything that's on its way somewhere gets a little nearer (cut: all the way)
     step(dt, cut = false) {
       let moved = false, before = false; // (before: some of those lit before still are)
+      if (studio?.land) {
+        let to = shared.uTimeline.value; // (nor does the land go from under what's still coming down)
+        for (let i = 0; i < N; i++) if (up[i] > 0 && settled[i] > to) to = settled[i];
+        studio.ground(ground = cut || ground === null ? to : studio.land.toward(ground, to, dt));
+      }
       for (let i = 0; i < N; i++) {
-        const to = standing(i) && !(down[i] > 0) ? 1 : 0;
+        const to = standing(i) && !(down[i] > 0) && (cut || !settled || ground >= settled[i]) ? 1 : 0;
         if (down[i] > 0) down[i] = cut ? 0 : down[i] - dt;
         if (up[i] !== to) {
           up[i] = cut ? to : to ? Math.min(1, up[i] + dt / 0.6) : Math.max(0, up[i] - dt / 0.45);
@@ -1513,7 +1526,7 @@ function yearStage() {
       document.body.classList.remove('in-review');
       shared.uStory.value = 0; shared.uFade.value = 1; shared.uUntil.value = 9; shared.uMoved.value++; shared.uNight.value = 0; shared.uTurn.value = 0; shared.uSnow.value = 0; shared.uMove.value = 0;
       shared.uWork.value = 0; cranes?.set(null);
-      studio?.raise?.(null);
+      studio?.raise?.(null); studio?.ground?.(null);
       shared.uFocus.value = keep.focus; shared.uLit.value = keep.lit; focusAttr.set(keep.on); marks.material.uniforms.uMarks.value = keep.marks; focusChanged();
       heat.fill(0); setTimeline(keep.tl);
       userMoved = keep.moved; controls.enabled = true;

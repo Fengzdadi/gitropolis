@@ -7,9 +7,13 @@
 // land is prepared before anyone builds on it: a block and its streets open this much of the timeline
 // ahead of its first file (a few months in a decade-old repo), so the city is laid out, then filled in
 export const LAND_LEAD = 0.04;
+// when that is, along the timeline, for a block whose first file came at "born"; how long it takes to come up, and how far
+// apart the first and the last of those that open on one day are (all of it before anything's built on them)
+export const landOpens = born => born * 0.97 - LAND_LEAD;
+export const LAND_RISE = 0.015, LAND_SPREAD = 0.025;
 
 const COMMON = /* glsl */`
-  uniform float uTime, uWave, uPx, uTimeline;
+  uniform float uTime, uWave, uPx, uPaved;
   varying vec3 vSurfWP, vSurfN;
   float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   // world size of n art pixels, snapped to a power of two
@@ -159,9 +163,9 @@ const GROUND = {
     float D = st.r * 255.0;
     float inside = step(0.0, suv.x) * step(suv.x, 1.0) * step(0.0, suv.y) * step(suv.y, 1.0);
     vec3 col = sGrass(uGrass);
-    // the street is paved once the block beside it has opened (G = when, over the timeline)
+    // the street is paved once the block beside it has opened (G: its turn among them, 0..1)
     // (on the same clock as the block rising beside it, so no road appears before its land)
-    if (inside > 0.5 && D > 0.5 && D <= uMaxHalf && st.g * 0.97 - ${LAND_LEAD.toFixed(3)} + 0.012 <= uTimeline) {
+    if (inside > 0.5 && D > 0.5 && D <= uMaxHalf && st.g <= uPaved) {
       col = uAsphalt * (1.0 + (sHash(floor(vSurfWP.xz / P(1.5))) - 0.5) * 0.08);
       // the centre line: a pixel wide (wider with the street, close up), dashed every 8 pixels or every
       // dash, whichever is longer; how far along the street we are comes as an angle over uDashTurn dashes
@@ -184,7 +188,7 @@ function inject(material, { shared, withPart, fragment, key, uniforms = {}, decl
   material.customProgramCacheKey = () => `${prevKey()}|surface:${key}`;
   material.onBeforeCompile = (sh, r) => {
     prev?.call(material, sh, r);
-    Object.assign(sh.uniforms, { uTime: shared.uTime, uWave: shared.uWave, uPx: shared.uPx, uTimeline: shared.uTimeline }, uniforms);
+    Object.assign(sh.uniforms, { uTime: shared.uTime, uWave: shared.uWave, uPx: shared.uPx, uPaved: shared.uPaved }, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vSurfWP, vSurfN;${withPart ? '\nattribute float part; varying float vSurfPart;' : ''}`)
       .replace('#include <project_vertex>', `vSurfWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSurfN = normalize(mat3(modelMatrix) * objectNormal);${withPart ? '\nvSurfPart = part;' : ''}\n#include <project_vertex>`);
@@ -223,7 +227,7 @@ export function addGroundDetail(material, kind, opts) {
 // Land that opens over time: each vertex carries aGrow = (when its block opens, the slab's base
 // height). Until then the slab lies flat and out of sight; then it rises from its base in a moment.
 const GROW = /* glsl */`
-  float gOpen = smoothstep(aGrow.x * 0.97 - ${LAND_LEAD.toFixed(3)}, aGrow.x * 0.97 - ${LAND_LEAD.toFixed(3)} + 0.02, uTimeline);
+  float gOpen = smoothstep(aGrow.x, aGrow.x + ${LAND_RISE.toFixed(3)}, uLand);
   transformed.y = aGrow.y + (transformed.y - aGrow.y) * gOpen;
   if (gOpen < 0.001) transformed.y -= 1e5;`;
 export function addGrowth(material, shared) {
@@ -232,8 +236,8 @@ export function addGrowth(material, shared) {
   material.customProgramCacheKey = () => `${prevKey()}|grow`;
   material.onBeforeCompile = (sh, r) => {
     prev?.call(material, sh, r);
-    sh.uniforms.uTimeline = shared.uTimeline;
-    if (!sh.vertexShader.includes('uniform float uTimeline')) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTimeline;');
+    sh.uniforms.uLand = shared.uLand;
+    if (!sh.vertexShader.includes('uniform float uLand')) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uLand;');
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aGrow;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${GROW}`);

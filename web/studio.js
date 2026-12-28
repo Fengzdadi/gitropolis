@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingGeometry, shipGeometry } from './buildings.js';
 import { buildingSpecs, buildCityMesh } from './architecture.js';
-import { addGroundDetail, addGrowth, LAND_LEAD } from './surfaces.js';
+import { addGroundDetail, addGrowth, LAND_LEAD, LAND_RISE, landOpens } from './surfaces.js';
 import { buildStreets, buildTraffic } from './streets.js';
 import { timed } from './perf.js';
 import { buildTrees } from './trees.js';
@@ -78,21 +78,21 @@ function slab(polys, base, depth) {
   return geos.length ? mergeGeometries(geos) : null;
 }
 
-// one extruded slab per [poly, base, depth, born?]: terraces each stand at their own height, and a
-// block that opens partway through the history carries when (aGrow = born, base) for the shader
+// one extruded slab per [poly, base, depth, opens?]: terraces each stand at their own height, and a
+// block that opens partway through the history carries when (aGrow = opens, base) for the shader
 function slabEach(list) {
-  const geos = list.map(([poly, base, depth, born]) => {
+  const geos = list.map(([poly, base, depth, opens]) => {
     const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
     const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2).translate(0, base, 0);
     const n = g.attributes.position.count, a = new Float32Array(n * 2);
-    for (let k = 0; k < n; k++) { a[k * 2] = born ?? 0; a[k * 2 + 1] = base; }
+    for (let k = 0; k < n; k++) { a[k * 2] = opens ?? landOpens(0); a[k * 2 + 1] = base; }
     g.setAttribute('aGrow', new THREE.BufferAttribute(a, 2));
     return g;
   });
   return geos.length ? mergeGeometries(geos) : null;
 }
 
-function buildTerrain(scene, layout, S, plateStep, shared, street, blockBorn, wall) {
+function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, wall) {
   const mat = color => S.flat ? new THREE.MeshBasicMaterial({ color })
     : new THREE.MeshStandardMaterial({ color, roughness: 0.95, flatShading: true });
   const add = (geo, color, surface) => {
@@ -108,7 +108,11 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, blockBorn, wa
     scene.add(mesh);
   };
   // when each block opens (from the street field); without one, everything is there from the start
-  const bornOf = b => blockBorn ? blockBorn[layout.blocks.indexOf(b)] : 0;
+  const opensAt = b => opens ? opens[layout.blocks.indexOf(b)] : landOpens(0);
+  // (what stands on no block of its own comes with the one beside it)
+  const beside = (x, z) => { const t = near ? near(x, z) : -1; return t === -1 ? landOpens(0) : t; };
+  const opening = (g, when) => { const n = g.attributes.position.count, a = new Float32Array(n * 2); for (let k = 0; k < n; k++) a[k * 2] = when; return g.setAttribute('aGrow', new THREE.BufferAttribute(a, 2)); };
+  const put = (mesh, when) => { opening(mesh.geometry, when); addGrowth(mesh.material, shared); if (mesh.castShadow) mesh.customDepthMaterial = addGrowth(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), shared); scene.add(mesh); };
   const landTop = layout.groundIsWater ? plateStep * 0.8 : 0;
   // (a circuit board comes up nearly to its blocks, so a trace can run from one to the next)
   if (layout.groundIsWater) add(slab([...layout.land, ...layout.shore], 0, S.chip ? landTop + plateStep * 0.92 : landTop), S.land, 'grass-or-street');
@@ -117,16 +121,16 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, blockBorn, wa
   const colors = { block: S.plate, park: S.park, plaza: S.plaza, lawn: S.lawn, yard: S.yard, beach: S.sand };
   // terraces (a mountain city): rock cliffs up to each terrace, its surface laid on top
   const raised = layout.blocks.filter(b => b.h > 0);
-  if (raised.length) add(slabEach(raised.map(b => [b.poly, landTop, b.h, bornOf(b)])), S.cliff || S.plate);
+  if (raised.length) add(slabEach(raised.map(b => [b.poly, landTop, b.h, opensAt(b)])), S.cliff || S.plate);
   // farm fields: each its own crop colour, furrows running one way or the other
   const crops = new Map();
   for (const b of layout.blocks) if (b.type === 'crop') { const k = b.color + '|' + b.rows; if (!crops.has(k)) crops.set(k, []); crops.get(k).push(b); }
-  for (const [k, bs] of crops) { const [color, rows] = k.split('|'); add(slabEach(bs.map(b => [b.poly, landTop, plateStep * 0.6, bornOf(b)])), color, rows === 'x' ? 'cropx' : 'cropz'); }
+  for (const [k, bs] of crops) { const [color, rows] = k.split('|'); add(slabEach(bs.map(b => [b.poly, landTop, plateStep * 0.6, opensAt(b)])), color, rows === 'x' ? 'cropx' : 'cropz'); }
   for (const type of Object.keys(colors)) {
     const of = layout.blocks.filter(b => b.type === type);
     const depth = type === 'park' ? plateStep * 1.4 : plateStep;
     // each block rises from its own base (a terrace from its cliff top) when it opens
-    const geo = blockBorn || of.some(b => b.h > 0) ? slabEach(of.map(b => [b.poly, landTop + (b.h || 0), depth, bornOf(b)])) : slab(of.map(b => b.poly), landTop, depth);
+    const geo = opens || of.some(b => b.h > 0) ? slabEach(of.map(b => [b.poly, landTop + (b.h || 0), depth, opensAt(b)])) : slab(of.map(b => b.poly), landTop, depth);
     add(geo, colors[type], { block: 'paving', plaza: 'paving', park: 'grass', lawn: 'grass', yard: 'paving', beach: 'grass' }[type]);
   }
   if (S.flat) {
@@ -142,15 +146,12 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, blockBorn, wa
     mesh.position.set((r.a[0] + r.b[0]) / 2, landTop + plateStep * 0.2, (r.a[1] + r.b[1]) / 2);
     mesh.rotation.y = -Math.atan2(dz, dx);
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    put(mesh, beside((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2));
   }
   for (const b of layout.bridges) {
     const dx = b.b[0] - b.a[0], dz = b.b[1] - b.a[1], L = Math.hypot(dx, dz);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(L, plateStep * 0.7, b.w), mat(S.plate));
-    mesh.position.set((b.a[0] + b.b[0]) / 2, landTop + plateStep * 0.5, (b.a[1] + b.b[1]) / 2);
-    mesh.rotation.y = -Math.atan2(dz, dx);
-    mesh.castShadow = mesh.receiveShadow = !S.flat;
-    scene.add(mesh);
+    // (put up once there's somewhere to go at both ends)
+    add(opening(new THREE.BoxGeometry(L, plateStep * 0.7, b.w).rotateY(-Math.atan2(dz, dx)).translate((b.a[0] + b.b[0]) / 2, landTop + plateStep * 0.5, (b.a[1] + b.b[1]) / 2), Math.max(beside(...b.a), beside(...b.b))), S.plate);
   }
   // stairways up the mountainside: one step per empty directory on the way up
   for (const st of layout.stairs || []) {
@@ -161,30 +162,30 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, blockBorn, wa
       g.rotateY(-Math.atan2(st.dz, st.dx)).translate(st.x + st.dx * d, landTop + (plateStep + hk) / 2, st.z + st.dz * d);
       steps.push(g);
     }
-    add(mergeGeometries(steps), S.plaza);
+    add(opening(mergeGeometries(steps), beside(st.x, st.z)), S.plaza);
   }
   // cable car across the river: a cable between the peaks, two red cabins on it
   for (const c of layout.cables || []) {
     const A = new THREE.Vector3(c.a[0], landTop + c.a[2], c.a[1]), Bv = new THREE.Vector3(c.b[0], landTop + c.b[2], c.b[1]);
-    const L = A.distanceTo(Bv), mid = A.clone().add(Bv).multiplyScalar(0.5), u = layout.unit;
+    const L = A.distanceTo(Bv), mid = A.clone().add(Bv).multiplyScalar(0.5), u = layout.unit, when = Math.max(beside(...c.a), beside(...c.b));
     const cable = new THREE.Mesh(new THREE.BoxGeometry(L, u * 0.03, u * 0.03), mat(S.ink || '#2b2737'));
     cable.position.copy(mid);
     cable.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), Bv.clone().sub(A).normalize());
-    scene.add(cable);
+    put(cable, when);
     for (const t of [0.3, 0.68]) {
       const p = A.clone().lerp(Bv, t);
       const cab = new THREE.Mesh(new THREE.BoxGeometry(u * 0.42, u * 0.3, u * 0.26), mat('#c0413b'));
       cab.position.set(p.x, p.y - u * 0.26, p.z);
       cab.castShadow = !S.flat;
-      scene.add(cab);
+      put(cab, when);
       const hanger = new THREE.Mesh(new THREE.BoxGeometry(u * 0.03, u * 0.12, u * 0.03), mat(S.ink || '#2b2737'));
       hanger.position.set(p.x, p.y - u * 0.06, p.z);
-      scene.add(hanger);
+      put(hanger, when);
     }
     for (const [P, e] of [[A, c.a], [Bv, c.b]]) { // pylons on the peaks
       const py = new THREE.Mesh(new THREE.BoxGeometry(u * 0.12, u * 0.9, u * 0.12), mat(S.ink || '#2b2737'));
       py.position.set(P.x, P.y - u * 0.45, P.z);
-      scene.add(py);
+      put(py, when);
       void e;
     }
   }
@@ -199,13 +200,15 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, blockBorn, wa
     for (let k = 0; k < P.length - 1; k++) {
       const a = P[k], b = P[k + 1], L = a.distanceTo(b);
       deck.push(new THREE.BoxGeometry(L * 1.02, u * 0.16, u * 0.42).rotateY(-Math.atan2(b.z - a.z, b.x - a.x)).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
-      if (k % 4 === 0) pillars.push(new THREE.BoxGeometry(u * 0.12, rail.h, u * 0.12).translate(a.x, landTop + plateStep + rail.h / 2, a.z));
+      const by = beside((a.x + b.x) / 2, (a.z + b.z) / 2);
+      opening(deck.at(-1), by);
+      if (k % 4 === 0) pillars.push(opening(new THREE.BoxGeometry(u * 0.12, rail.h, u * 0.12).translate(a.x, landTop + plateStep + rail.h / 2, a.z), by));
     }
-    for (const [x, z] of rail.pts) deck.push(new THREE.BoxGeometry(u * 1.1, u * 0.2, u * 0.8).translate(x, landTop + plateStep + rail.h, z));
+    for (const [x, z] of rail.pts) deck.push(opening(new THREE.BoxGeometry(u * 1.1, u * 0.2, u * 0.8).translate(x, landTop + plateStep + rail.h, z), beside(x, z)));
     add(mergeGeometries([...deck, ...pillars]), S.rail);
   }
   if (layout.decor.length) {
-    add(mergeGeometries(layout.decor.map(d => new THREE.BoxGeometry(d.w, d.h, d.d).translate(d.x, landTop + plateStep + d.h / 2, d.z))), S.building);
+    add(mergeGeometries(layout.decor.map(d => opening(new THREE.BoxGeometry(d.w, d.h, d.d).translate(d.x, landTop + plateStep + d.h / 2, d.z), beside(d.x, d.z)))), S.building);
   }
   if (layout.ships?.length) {
     const geo = mergeGeometries(layout.ships.map(sh => shipGeometry(sh).rotateY(sh.rot).translate(sh.x, plateStep * 0.05, sh.z)));
@@ -218,7 +221,7 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, blockBorn, wa
   // on the sea they cross the water between its islands, and stand in it rather than over it
   if (wall) {
     const wh = u * 0.5, ts = u * 0.46, th = wh * 1.8;
-    const grown = g => { const n = g.attributes.position.count, a = new Float32Array(n * 2); for (let k = 0; k < n; k++) { a[k * 2] = wall.born; a[k * 2 + 1] = 0; } return g.setAttribute('aGrow', new THREE.BufferAttribute(a, 2)); };
+    const grown = g => { const n = g.attributes.position.count, a = new Float32Array(n * 2); for (let k = 0; k < n; k++) { a[k * 2] = landOpens(wall.born); a[k * 2 + 1] = 0; } return g.setAttribute('aGrow', new THREE.BufferAttribute(a, 2)); };
     if (wall.walls.length) add(grown(mergeGeometries(wall.walls.map(([xa, za, xb, zb, t]) => new THREE.BoxGeometry(Math.hypot(xb - xa, zb - za), landTop + wh, t)
       .rotateY(-Math.atan2(zb - za, xb - xa)).translate((xa + xb) / 2, (landTop + wh) / 2, (za + zb) / 2)))), S.wall);
     if (wall.towers.length) {
@@ -257,7 +260,7 @@ export function buildStudio(ctx) {
     renderer.shadowMap.autoUpdate = false;
     let shadowsAt = NaN;
     scene.onBeforeRender = () => {
-      const at = shared.uTimeline.value + shared.uMoved.value; // (uMoved: goes up as the year in review raises a building)
+      const at = shared.uTimeline.value + shared.uMoved.value + shared.uLand.value; // (uMoved: goes up as the year in review raises a building)
       if (at === shadowsAt) return;
       shadowsAt = at;
       renderer.shadowMap.needsUpdate = true;
@@ -305,7 +308,7 @@ export function buildStudio(ctx) {
   scene.add(ground);
 
   // ---- city terrain from a planner: land, raised blocks, parks, plazas, bridges, hills
-  if (layout) timed('terrain', () => buildTerrain(scene, layout, S, plateStep, shared, street, streets?.blockBorn, wall));
+  if (layout) timed('terrain', () => buildTerrain(scene, layout, S, plateStep, shared, street, streets?.opens, streets?.opensNear, wall));
   // district names appear with their land
   // (a district's name goes up with its land, ahead of its first building)
   // (and not before the ground under the name itself has come up: a district's first file can be far off)
@@ -317,12 +320,30 @@ export function buildStudio(ctx) {
   // Venice has no cars, only boats
   if (streets && layout.paths) { streets.lanes = []; streets.boats = []; } // footpaths: no traffic
   if (streets && layout.kind === 'venice') { streets.lanes = []; streets.boats = [...streets.boats, ...streets.boats.map(b => ({ ...b, pts: [...b.pts].reverse() }))]; }
-  const traffic = S.pixel && streets ? timed('traffic', () => buildTraffic({ streets, unit: layout.unit })) : null;
+  // the buildings on each block, now and in the end: there's no traffic where nothing's been built
+  const blockOf = streets?.blockOf, standing = new Float64Array(layout?.blocks.length ?? 0), all = standing.slice();
+  if (blockOf) files.forEach((f, i) => { if (blockOf[i] >= 0 && !f.gone) all[blockOf[i]]++; });
+  let risen = null, counted = NaN;
+  const count = () => {
+    const t = shared.uTimeline.value, until = shared.uUntil.value, story = shared.uStory.value && risen, key = story ? NaN : t + until * 8;
+    if (key === counted) return standing;
+    counted = key; standing.fill(0);
+    const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    for (let i = 0; i < N; i++) {
+      if (blockOf[i] < 0) continue;
+      const { born, died } = B[i];
+      standing[blockOf[i]] += story ? risen[i] : born > until ? 0 : smooth(born * 0.97, born * 0.97 + 0.03, t) * (files[i].gone && died <= until ? 1 - smooth(died * 0.97, died * 0.97 + 0.02, t) : 1);
+    }
+    return standing;
+  };
+  const traffic = S.pixel && streets ? timed('traffic', () => buildTraffic({ streets, unit: layout.unit, all })) : null;
   if (traffic) scene.add(traffic.mesh);
+  const land = streets?.land, opens = streets?.opens;
+  let landAt = null;
   // the field's lookup tables were only needed to plan routes; the GPU keeps its own copy of the texture
   const trees = S.pixel && layout ? timed('trees', () => buildTrees({ layout, B, streets, unit: layout.unit, plateStep, shared })) : null;
   if (trees) scene.add(trees);
-  if (streets) { streets.drivable = streets.navigable = streets.clearance = streets.bornAt = null; streets.curbs = null; streets.lanes = streets.boats = null; streets.texture.onUpdate = streets.alongTexture.onUpdate = t => { t.image.data = null; }; }
+  if (streets) { streets.drivable = streets.navigable = streets.clearance = streets.bornAt = streets.opensNear = null; streets.curbs = null; streets.lanes = streets.boats = null; streets.texture.onUpdate = streets.alongTexture.onUpdate = t => { t.image.data = null; }; }
   // a board paints no streets, so its textures are never uploaded and onUpdate never lets go of them
   if (streets && !S.pixel) streets.texture.image.data = streets.alongTexture.image.data = null;
   const roadY = layout?.groundIsWater ? plateStep * 0.8 + 0.05 : 0.05;
@@ -523,12 +544,20 @@ export function buildStudio(ctx) {
   }
 
   return {
-    update: () => { traffic?.update(shared.uTime.value - shared.uIdle.value, shared.uTimeline.value, roadY); cityMesh?.userData.syncState(); },
+    update: () => {
+      const t = shared.uLand.value = landAt ?? shared.uTimeline.value;
+      if (land) shared.uPaved.value = land.paved(t);
+      traffic?.update(shared.uTime.value - shared.uIdle.value, count(), roadY); cityMesh?.userData.syncState();
+    },
+    // the land's clock, when it isn't the timeline (null: it is): see landClock in streets.js
+    ground: t => { landAt = t; }, grounded: () => landAt, land,
+    settled: blockOf && Float32Array.from(blockOf, id => id < 0 ? -9 : opens[id] + LAND_RISE), // by building: when what it stands on is laid
+
     traffic,
     works: list => cityMesh?.userData.setWork(list),
     sites: list => cityMesh?.userData.setSites(list ?? []),
     moves: list => cityMesh?.userData.setMoves(list),
-    raise: rise => { if (cityMesh) cityMesh.userData.rise = rise; }, raised: () => cityMesh?.userData.rise ?? null, // (see architecture.js's syncState)
+    raise: (rise, up = rise) => { if (cityMesh) cityMesh.userData.rise = rise; risen = up; }, raised: () => risen && [cityMesh?.userData.rise ?? null, risen], // (see architecture.js's syncState)
     get meshBytes() { return cityMesh?.userData.bytes || 0; },
     style: S,
     heights: tall, // (of what's drawn)
