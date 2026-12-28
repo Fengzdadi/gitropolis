@@ -10,7 +10,7 @@
     "score": 0.48,
     "reasons": ["98% of it is C and C++: works, not storefronts"],
     "runnerUp": "manhattan",
-    "ranking": [["manhattan",0.85],["paris",0.72],["tokyo",0.5],["industrial",0.48],["venice",0.43],["hongkong",0.33],["la",0.22],["barcelona",0.02],["farm",0],["desert",0],["capital",0],["mountain",0],["university",0],["port",0],["themepark",0],["resort",0],["science",0],["smalltown",0]],
+    "ranking": [["manhattan",0.85],["paris",0.72],["tokyo",0.5],["industrial",0.48],["venice",0.43],["hongkong",0.33],["la",0.22],["barcelona",0.02],["farm",0],["desert",0],["shenzhen",0],["capital",0],["mountain",0],["university",0],["port",0],["themepark",0],["resort",0],["science",0],["smalltown",0]],
     "states": [{"id":"ruins","reason":"ancient ruins: 37% of files untouched for 2+ years"}],
     "chip": false,
     "metrics": {
@@ -42,6 +42,7 @@
       "totalFiles": 58,
       "history": true,
       "ageYears": 13.832254480695617,
+      "filesPerWeek": 0.059577640656978376,
       "commitsPerWeek": 1.3702857351105027,
       "staleShare": 0.37209302325581395,
       "foundingShare": 0.9069767441860465,

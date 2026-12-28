@@ -23,7 +23,7 @@ const WALL_PAINT = ['#f2e3c6', '#cfe0ea', '#d6ebd3', '#f4e2a1', '#d9d4ea', '#f0c
 const DISTRICT_RE = /^(packages|apps|libs|crates|modules|plugins|services|projects)\/[^/]+/;
 const districtKey = p => (DISTRICT_RE.exec(p) || [p.includes('/') ? p.split('/')[0] : '·'])[0];
 
-export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, t01 }) {
+export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites: placed, towers = null, founders = null, t01 }) {
   // the city's own measures (its eras, its tallest, its biggest) are taken over the files here: a
   // deleted file still standing is drawn by them, but never picked out by them
   const live = [...files.keys()].filter(i => !files[i].gone), N = live.length;
@@ -40,9 +40,13 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, t01 })
   const spires = top(inDeg, 0.004, 3);
   const antennas = top(outDeg, 0.03, 6);
   const recentChurn = files.map(f => t01(f.last) > 0.95 ? f.churn : 0);
-  const cranes = top(recentChurn, 0.015, 5);
+  const cranes = top(recentChurn, kind === 'shenzhen' ? 0.05 : 0.015, 5);
   const locs = live.map(i => files[i].loc).sort((a, b) => a - b), medLoc = locs[N >> 1] || 1;
   const crowdLoc = N > 6000 ? locs[Math.floor(N * 0.8)] : 0;
+  // the overnight city: a tower whose file has been worked on lately isn't topped out (up to half of
+  // them, the most worked on first), and there's a crane on it
+  const avenue = new Set(towers), cottages = new Set(founders);
+  const unfinished = new Set([...avenue].filter(i => recentChurn[i] > 0).sort((a, b) => recentChurn[b] - recentChurn[a]).slice(0, Math.ceil(avenue.size / 2)));
   let entry = 0, biggest = -1;
   for (const i of live) if (i !== hubIdx && files[i].g && (biggest < 0 || files[i].loc > files[biggest].loc)) biggest = i;
   for (const i of live) if (outDeg[i] > outDeg[entry]) entry = i;
@@ -57,7 +61,7 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, t01 })
   // one airport per city: the biggest deploy file
   // only a handful of the very newest source files are building sites, or the whole city is scaffolding
   // (a boomtown is different: there the newest 12% of its source files are cranes and scaffolding)
-  const sites = new Set(live.filter(i => (kind === 'desert' || (files[i].s || []).includes('new')) && (files[i].a?.r || 'source') === 'source')
+  const sites = new Set(placed ?? live.filter(i => (kind === 'desert' || (files[i].s || []).includes('new')) && (files[i].a?.r || 'source') === 'source')
     .sort((a, b) => files[b].born - files[a].born).slice(0, Math.max(2, Math.round(N * (kind === 'desert' ? 0.12 : 0.01)))));
   // districts ranked by size get palette slots in order, so the biggest ones get the most distinct colours
   // when one top-level directory holds most of the code (a lone src/ or source/), its subdirectories
@@ -126,7 +130,7 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, t01 })
     const hub = i === hubIdx;
     const status = new Set(f.s || []);
     if (status.has('giant') && role === 'source') form = 'mega';
-    else if (hub) form = town ? 'clocktower' : kind === 'port' ? 'lighthouse' : kind === 'university' ? 'library' : kind === 'capital' ? 'congress' : kind === 'desert' ? 'needle' : kind === 'farm' ? 'windmill' : kind === 'industrial' ? 'cooling' : kind === 'science' ? 'ring' : kind === 'themepark' ? 'castle' : kind === 'resort' ? 'sail' : (a.c || 0) >= 2 ? 'setback' : 'tower';
+    else if (hub) form = town ? 'clocktower' : kind === 'port' ? 'lighthouse' : kind === 'university' ? 'library' : kind === 'capital' ? 'congress' : kind === 'desert' ? 'needle' : kind === 'shenzhen' ? 'obelisk' : kind === 'farm' ? 'windmill' : kind === 'industrial' ? 'cooling' : kind === 'science' ? 'ring' : kind === 'themepark' ? 'castle' : kind === 'resort' ? 'sail' : (a.c || 0) >= 2 ? 'setback' : 'tower';
     else if (kind === 'capital' && i === entry) form = 'cathedral'; // the file that imports the most: where the plan is read from
     else if (status.has('dead')) form = 'ruin';
     else if (sites.has(i)) form = 'site';
@@ -134,6 +138,11 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, t01 })
     if (kind === 'farm' && ['slab', 'tower', 'setback', 'podium', 'hall', 'frame', 'mega'].includes(form)) form = 'shed';
     // the boomtown's strip: anything that tall is a supertall
     if (kind === 'desert' && !hub && b.h > unit * 2.8 && ['slab', 'tower', 'setback', 'podium', 'hall', 'frame', 'mega', 'house', 'shed'].includes(form)) form = 'supertall';
+    // the overnight city: the avenue's towers, the fishing village, and tests and docs in urban villages
+    if (avenue.has(i) && !hub) form = 'rising';
+    else if (cottages.has(i)) form = 'cottage';
+    else if (kind === 'shenzhen' && !hub && sites.has(i)) form = 'site'; // (however big the file: on the new ground everything's a pit)
+    else if (kind === 'shenzhen' && !hub && (role === 'test' || role === 'docs' || form === 'house' || form === 'shed')) form = 'handshake';
     if (kind === 'capital' && ['slab', 'tower', 'setback', 'podium', 'house', 'hall', 'frame', 'mega'].includes(form)) form = 'pilotis';
     // the industrial town: code is made in saw-tooth works (small files in workshops, giants in power
     // plants), and headers are the warehouses its parts are kept in; tests and docs are the terraces
@@ -181,7 +190,7 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, t01 })
     if (form === 'datacenter' || form === 'greenhouse') h = Math.min(b.h, unit * 1.1);
     if (form === 'cathedral') h = Math.max(b.h * 0.8, unit * 1.3);
     if (form === 'ruin') h *= 0.6;
-    if (form === 'site') h *= 0.35;
+    if (form === 'site' && kind !== 'shenzhen') h *= 0.35; // (there, the planner has made them low already)
     return {
       w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
       // a small town's clock tower is old stone whatever the code is written in
@@ -189,14 +198,14 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, t01 })
       style: (town && hub) || role === 'page' || form === 'library' ? 'default' : STYLE_BY_LANG[f.lang] || cityStyle,
       tiers: Math.min(4, Math.max(2, a.c || 3)),
       roof: form === 'house' ? (ROOF_BY_CITY[kind] === 'mansard' ? 'mansard' : kind === 'resort' || town && (i * 2654435761 >>> 0) % 3 === 0 ? 'hip' : 'gable') : form === 'shed' && kind === 'port' ? 'hip' : ROOF_BY_CITY[kind], // a resort's villas are hipped; port sheds are saw-tooth factories
-      tint: (() => {
+      tint: form === 'cottage' || form === 'rising' ? null : (() => {
         const slot = dSlot.get(paintKey(f.p)) || 0;
         // in a small town, alternate between two wall colours within a district so a street isn't uniform
         return town
           ? { roof: ROOF_PAINT[slot % 8], roofMix: 0.85, wall: WALL_PAINT[(slot + (i % 3 === 0 ? 3 : 0)) % 8], wallMix: 0.7 }
           : { roof: ROOF_PAINT[slot % 8], roofMix: 0.3 };
       })(),
-      props: { spire: spires.has(i) || hub, antenna: antennas.has(i) && !spires.has(i), crane: cranes.has(i) && kind !== 'industrial', smoke: cranes.has(i) && kind === 'industrial', tank: kind === 'manhattan' && era !== 'new' && i % 5 === 0, ac: era === 'mid' && i % 3 === 0 },
+      props: { open: form === 'rising' && unfinished.has(i), works: kind === 'shenzhen' && form === 'site', spire: spires.has(i) || hub, antenna: antennas.has(i) && !spires.has(i), crane: cranes.has(i) && kind !== 'industrial', smoke: cranes.has(i) && kind === 'industrial', tank: kind === 'manhattan' && era !== 'new' && i % 5 === 0, ac: era === 'mid' && i % 3 === 0 },
     };
   });
 }
@@ -367,6 +376,8 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
           // (vUp: over a half once it's dark enough there for this one)
           vec2 on = (projectionMatrix * modelViewMatrix * vec4(transformed, 1.0)).xy * 0.5 + 0.5;
           vUp = step(fract(aId * 0.61803 + 0.3), uLamps) * (0.501 + nightAt(on) - (0.4 + 0.55 * fract(aId * 0.7548)));
+          // (the red lamp at the end of a crane is on all night, whoever's up)
+          if (part > 8.5) vUp = 0.501 + nightAt(on) - 0.5;
           vFoot = transformed.y - texelFetch(tMeta, cell, 0).x;
         }`);
     sh.fragmentShader = sh.fragmentShader

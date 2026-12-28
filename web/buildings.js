@@ -48,8 +48,10 @@ export const STYLES = ['rust', 'c', 'cpp', 'go', 'python', 'js', 'ts', 'java', '
 export const ERAS = ['old', 'mid', 'new'];
 export const ROOFS = ['flat', 'gable', 'hip', 'mansard', 'spire', 'dome'];
 // window: a pane laid on a wall (glass, but the city drops it when buildings are too small to show it)
-export const PARTS = { wall: 0, roof: 1, trim: 2, glass: 3, accent: 4, podium: 5, window: 6 };
+export const PARTS = { wall: 0, roof: 1, trim: 2, glass: 3, accent: 4, podium: 5, window: 6, lamp: 7, works: 8, beacon: 9 };
 const WALL = 0, ROOF = 1, TRIM = 2, GLASS = 3, ACC = 4, POD = 5, WIN = 6;
+// on a building site at night: a floodlight, whatever it lights, and the red lamp on a crane
+const LAMP = 7, WORKS = 8, BEACON = 9;
 
 const TAU = Math.PI * 2, SQ = Math.SQRT2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -2019,6 +2021,170 @@ function buildNeedle(M, S) {
   return null;
 }
 
+// ------------------------------------------------------------ the city built overnight
+// the tallest tower of all: a square shaft drawn in towards the top, steel running up its faces into a
+// pyramid and a mast
+function buildObelisk(M, S) {
+  const { w, d, h, u } = S;
+  S.nb = 4;
+  const R = Math.min(w, d) * 0.5, steel = rgb(S.P.metal[2]), g1 = rgb(S.P.glass[0]), g2 = rgb(S.P.glass[1]);
+  M.box(-w / 2, w / 2, 0, h * 0.035, -d / 2, d / 2, [POD, S.base], [TRIM, S.trim]);
+  const at = t => R * (t < 0.6 ? 0.92 - 0.1 * t : 0.86 - 0.42 * (t - 0.6)), n = 11, y0 = h * 0.035, top = h * 0.755; // (the mast's tip is at h: the camera frames the city by that)
+  for (let k = 0; k < n; k++) {
+    const a = y0 + (top - y0) * k / n, b = y0 + (top - y0) * (k + 1) / n, ra = at(k / n), rb = at((k + 1) / n), cut = a + (b - a) * 0.86;
+    M.taper(0, 0, ra * 2, ra * 2, rb * 2, rb * 2, a, cut, [GLASS, k % 4 === 3 ? g2 : g1]);
+    M.box(-rb * 1.02, rb * 1.02, cut, b, -rb * 1.02, rb * 1.02, [TRIM, steel], [ROOF, steel]);
+  }
+  const t = Math.max(u * 0.045, 0.02), r0 = at(0), r1 = at(1);
+  for (const [x, z] of [[1, 0.45], [1, -0.45], [0.45, 1], [-0.45, 1], [1, 1], [-1, 1], [1, -1]]) M.strut([x * r0 * 1.02, y0, z * r0 * 1.02], [x * r1 * 1.02, top, z * r1 * 1.02], t, TRIM, steel);
+  M.taper(0, 0, r1 * 2, r1 * 2, r1 * 0.35, r1 * 0.35, top, h * 0.85, [GLASS, g2], [ROOF, steel]);
+  M.strut([0, h * 0.85, 0], [0, h, 0], Math.max(u * 0.05, 0.02), TRIM, steel);
+  return null;
+}
+
+// a house in an urban village: as many floors as its owner dared, tiled, a barred window to a room, and
+// on the roof a tank and a tin shed
+function buildHandshake(M, S) {
+  const { w, d, h, u } = S, rng = S.rng;
+  const tile = rgb(['#e9dcc4', '#e3c4b4', '#cfdccb', '#d9d6cf', '#e8cf9f', '#c9d6dc'][Math.floor(rng() * 6)]), dark = S.dark, tin = rgb(rng() < 0.5 ? '#3f6f9c' : '#c0573b');
+  const n = Math.max(2, Math.round(h / (u * 0.34))), fh = h / n, o = Math.max(u * 0.012, 0.004);
+  const top = rng();
+  M.box(-w / 2, w / 2, 0, h, -d / 2, d / 2, [WALL, tile], [ROOF, top < 0.28 ? rgb('#c0573b') : top < 0.48 ? rgb('#3f6f9c') : top < 0.6 ? rgb('#4f8a5b') : rgb(S.P.concrete[0])]);
+  for (let k = 0; k < n; k++) for (const f of [0, 1]) { // the two faces the camera sees
+    const W = f ? w : d, m = Math.max(2, Math.round(W / (u * 0.36)));
+    for (let j = 0; j < m; j++) {
+      const a = -W / 2 + W * (j + 0.24) / m, b = -W / 2 + W * (j + 0.76) / m, y = fh * (k + 0.28), Y = fh * (k + 0.82), pane = k ? dark : tin; // (shops along the street)
+      if (f) M.quad([a, y, d / 2 + o], [b, y, d / 2 + o], [b, Y, d / 2 + o], [a, Y, d / 2 + o], WIN, pane, [0, y, 0]);
+      else M.quad([w / 2 + o, y, a], [w / 2 + o, y, b], [w / 2 + o, Y, b], [w / 2 + o, Y, a], WIN, pane, [0, y, 0]);
+    }
+  }
+  const q = rng();
+  if (q < 0.7) M.box(-w * 0.38, w * 0.02, h, h + u * 0.24, -d * 0.36, d * 0.08, [WALL, tile], [ROOF, tin]);
+  if (q > 0.35) M.loft(w * 0.24, d * 0.2, [[h, u * 0.1, u * 0.1], [h + u * 0.24, u * 0.1, u * 0.1]], 6, [TRIM, S.alu], { cap: [TRIM, S.alu] });
+  return null;
+}
+
+// a tower along the avenue, in one of four shapes: a bamboo shoot, twins joined by bridges, a shaft with
+// its corners cut and fins up it, and boxes set one on another. One that isn't topped out (props.open) has
+// bare floors and columns for its top third, netting round the lowest of them, and a crane over it all
+function buildRising(M, S) {
+  const { w, d, h, u } = S, rng = S.rng, open = !!S.props.open;
+  S.nb = 3;
+  const kind = Math.floor(rng() * 4), [ga, gb] = [['#5aa38e', '#ade0d8'], ['#c4a875', '#8a6a4a'], ['#ade0d8', '#4e94aa'], ['#4b5762', '#86bccf']][Math.floor(rng() * 4)].map(rgb);
+  const line = rgb(rng() < 0.6 ? S.P.concrete[3] : S.P.metal[0]), top = open ? h * (0.6 + rng() * 0.12) : h, base = h * 0.045;
+  M.box(-w / 2, w / 2, 0, base, -d / 2, d / 2, [POD, S.base], [TRIM, line]);
+  const glassy = (x0, x1, y0, y1, z0, z1, roof = [ROOF, line]) => { // glass with a white line every few floors
+    const n = Math.max(1, Math.round((y1 - y0) / (u * 0.62)));
+    for (let k = 0; k < n; k++) {
+      const a = y0 + (y1 - y0) * k / n, b = y0 + (y1 - y0) * (k + 1) / n, c = b - (b - a) * 0.16, o = u * 0.012;
+      M.box(x0, x1, a, c, z0, z1, [GLASS, k % 4 === 3 ? gb : ga], null, ['top', 'nx', 'nz']);
+      M.box(x0 - o, x1 + o, c, b, z0 - o, z1 + o, [TRIM, line], k === n - 1 ? roof : [TRIM, line], ['nx', 'nz']);
+    }
+  };
+  if (kind === 0) { // the shoot: round, fullest a third of the way up, ribs drawn together at the tip
+    const R = u * 0.49, at = t => R * (t < 0.3 ? 0.84 + 0.16 * Math.sin(t / 0.3 * Math.PI / 2) : Math.max(0.04, Math.cos((t - 0.3) / 0.7 * Math.PI / 2) ** 0.75)), n = 12;
+    const ys = Array.from({ length: n + 1 }, (_, k) => k / n).filter(t => base + (h - base) * t <= top + 1e-6);
+    const y = t => base + (h - base) * t;
+    M.loft(0, 0, ys.map(t => [y(t), at(t), at(t)]), 12, [GLASS, ga], { cap: [ROOF, line] });
+    for (let k = 0; k < 12; k++) for (let j = 0; j < ys.length - 1; j++) {
+      const a = k / 12 * TAU, [p, q] = [ys[j], ys[j + 1]];
+      M.strut([Math.cos(a) * at(p) * 1.02, y(p), Math.sin(a) * at(p) * 1.02], [Math.cos(a) * at(q) * 1.02, y(q), Math.sin(a) * at(q) * 1.02], u * 0.045, TRIM, line);
+    }
+    if (open) unfinishedTop(M, S, at(ys.at(-1)) * 0.7, at(ys.at(-1)) * 0.7, y(ys.at(-1)), h);
+    else M.strut([0, h * 0.98, 0], [0, h * 1.05, 0], u * 0.04, TRIM, line);
+  } else if (kind === 1) { // the twins: one a little lower, two bridges between them
+    const gap = w * 0.1, lo = open ? top : h * 0.84;
+    glassy(-w * 0.48, -gap / 2 - w * 0.03, base, open ? top : h, -d * 0.3, d * 0.42);
+    glassy(gap / 2 + w * 0.03, w * 0.48, base, lo * (open ? 0.86 : 1), -d * 0.42, d * 0.3);
+    for (const [y, t] of [[0.3, 0.05], [0.62, 0.04]]) M.box(-w * 0.1, w * 0.1, top * y, top * (y + t), -d * 0.2, d * 0.2, [GLASS, gb], [ROOF, line]);
+    if (open) unfinishedTop(M, S, w * 0.2, d * 0.32, top, h, -w * 0.265, d * 0.06);
+  } else if (kind === 2) { // the fins
+    const r = w * 0.44, q = d * 0.44, cut = open ? top : h * 0.86;
+    glassy(-r, r, base, cut, -q, q);
+    for (let k = 0; k < 5; k++) {
+      const t = -1 + k / 2;
+      M.strut([r * 1.04, base, q * t], [r * 1.04, cut, q * t], u * 0.05, TRIM, line);
+      M.strut([r * t, base, q * 1.04], [r * t, cut, q * 1.04], u * 0.05, TRIM, line);
+    }
+    if (open) unfinishedTop(M, S, r * 0.94, q * 0.94, top, h);
+    else { M.box(-r * 0.72, r * 0.72, cut, h * 0.94, -q * 0.72, q * 0.72, [GLASS, gb], [ROOF, line]); M.box(-r * 0.4, r * 0.4, h * 0.94, h, -q * 0.4, q * 0.4, [TRIM, line], [ROOF, line]); }
+  } else { // the boxes, each set a little to one side of the one under it
+    const n = open ? 3 : 4, r = 0.4;
+    let ox = 0, oz = 0;
+    for (let k = 0; k < n; k++) {
+      ox = (k % 2 ? 0.08 : -0.08) * w; oz = (k % 4 < 2 ? 0.06 : -0.06) * d;
+      const a = base + (top - base) * k / n, b = base + (top - base) * (k + 1) / n;
+      glassy(ox - w * r, ox + w * r, a, b - u * 0.07, oz - d * r, oz + d * r);
+      M.box(ox - w * r * 0.85, ox + w * r * 0.85, b - u * 0.07, b, oz - d * r * 0.85, oz + d * r * 0.85, [TRIM, S.dark], [ROOF, line]);
+    }
+    if (open) unfinishedTop(M, S, w * r * 0.94, d * r * 0.94, top, h, ox, oz);
+  }
+  return null;
+}
+
+// the floors still to be clad, from y0 up to y1: slabs on columns round a concrete core that's ahead of
+// them, netting, the hoarding's orange edge, and the crane
+function unfinishedTop(M, S, rx, rz, y0, y1, cx = 0, cz = 0) {
+  const { u } = S, conc = rgb(S.P.concrete[0]), core = rgb(S.P.concrete[1]), net = rgb(S.P.green[1]), orange = rgb(S.P.corten[3]), yellow = rgb(S.P.accent[0]);
+  const n = Math.max(3, Math.round((y1 - y0) / (u * 0.34))), fh = (y1 - y0) / n, c = u * 0.055, done = n - 1;
+  M.box(cx - rx * 0.42, cx + rx * 0.42, y0, y1 + fh * 0.5, cz - rz * 0.42, cz + rz * 0.42, [WORKS, core], [WORKS, conc]);
+  for (let k = 0; k < done; k++) {
+    const a = y0 + fh * k, b = a + fh;
+    M.box(cx - rx, cx + rx, b - fh * 0.2, b, cz - rz, cz + rz, [WORKS, conc], [WORKS, conc]);
+    for (const [x, z] of [[1, 1], [1, 0], [1, -1], [0, 1], [-1, 1]]) M.box(cx + x * (rx - c) - c / 2, cx + x * (rx - c) + c / 2, a, b, cz + z * (rz - c) - c / 2, cz + z * (rz - c) + c / 2, [WORKS, conc], null, ['top', 'nx', 'nz']);
+  }
+  const e = u * 0.02, wrap = y0 + fh * Math.min(2, done - 1);
+  M.box(cx - rx - e, cx + rx + e, y0, wrap, cz - rz - e, cz + rz + e, [WORKS, net], null, ['top', 'nx', 'nz']);
+  M.box(cx - rx - e, cx + rx + e, wrap, wrap + fh * 0.22, cz - rz - e, cz + rz + e, [WORKS, orange], null, ['top', 'nx', 'nz']);
+  for (const [x, z] of [[1, 0.5], [-0.5, 1]]) M.box(cx + rx * x - u * 0.05, cx + rx * x + u * 0.05, y0 + fh * done, y0 + fh * done + u * 0.1, cz + rz * z - u * 0.05, cz + rz * z + u * 0.05, [LAMP, S.white], [LAMP, S.white]);
+  // the crane, climbing the core
+  const t = u * 0.06, H = y1 + u * 0.75, J = u * 0.95, red = rgb(S.P.accent[1]), way = S.rng() < 0.5 ? [0.8, -0.6] : [0.6, 0.8], P = (r, y) => [cx + way[0] * r, y, cz + way[1] * r];
+  M.strut(P(0, y1), P(0, H), t, ACC, yellow);
+  M.strut(P(-J * 0.36, H), P(J, H), t * 0.85, ACC, yellow, true);
+  M.strut(P(0, H), P(0, H + u * 0.24), t * 0.7, ACC, yellow);
+  M.strut(P(0, H + u * 0.24), P(J * 0.75, H), t * 0.3, TRIM, S.dark);
+  M.strut(P(0, H + u * 0.24), P(-J * 0.34, H), t * 0.3, TRIM, S.dark);
+  const [bx, , bz] = P(-J * 0.33, 0), [ex, , ez] = P(J, 0), l = u * 0.045;
+  M.box(bx - t, bx + t, H - t * 2.2, H, bz - t, bz + t, [TRIM, core], [TRIM, core]);
+  M.strut(P(J * 0.7, H), P(J * 0.7, H - u * 0.5), t * 0.25, TRIM, S.dark);
+  for (const [x, y, z] of [[ex, H, ez], [cx, H + u * 0.24, cz]]) M.box(x - l, x + l, y, y + l * 2, z - l, z + l, [BEACON, red], [BEACON, red]);
+}
+
+// a building site that works nights: everything on it catches the light of two floodlights on poles, and
+// there's a red lamp on its crane
+function lightSite(M, S) {
+  const { w, d, h, u } = S, red = rgb(S.P.accent[1]), l = u * 0.05;
+  for (let k = 0; k < M.k.length; k++) if (M.k[k] !== ACC) M.k[k] = WORKS;
+  for (const [x, z] of [[0.44, -0.44], [-0.44, 0.44]]) {
+    M.strut([w * x, 0, d * z], [w * x, h * 0.62, d * z], u * 0.03, TRIM, S.dark);
+    M.box(w * x - l * 1.6, w * x + l * 1.6, h * 0.62, h * 0.62 + l * 2, d * z - l * 1.6, d * z + l * 1.6, [LAMP, S.white], [LAMP, S.white]);
+  }
+  const x = w * 0.16 + u * 0.1, z = -d * 0.16 - d * 0.108; // (over the crane's mast: see buildSite)
+  M.box(x - l, x + l, h * 0.98, h * 0.98 + l * 2, z - l, z + l, [BEACON, red], [BEACON, red]);
+}
+
+// a cottage in the fishing village: whitewashed, under a dark tiled roof with its ridge turned up at the
+// ends, a red door, and fish or nets hung out to dry beside it
+function buildCottage(M, S) {
+  const { w, d, h, u } = S, rng = S.rng, wall = rgb(['#ece4d2', '#e2c99a', '#d2cfc6'][Math.floor(rng() * 3)]), tile = rgb(rng() < 0.75 ? S.P.roof[2] : S.P.roof[1]), wood = rgb(S.P.corten[2]);
+  const L = w * 0.8, W = d * 0.78, x0 = -w / 2, x1 = x0 + L, eave = h * 0.52, e = u * 0.09, m = 0, o = u * 0.015;
+  M.box(x0, x1, 0, eave, -W / 2, W / 2, [WALL, wall], null, ['top']);
+  for (const x of [x0, x1]) M.tri([x, eave, -W / 2], [x, eave, W / 2], [x, h * 0.94, m], WALL, wall, [(x0 + x1) / 2, eave, 0]);
+  for (const s of [-1, 1]) M.quad([x0 - e, eave - h * 0.06, s * (W / 2 + e)], [x1 + e, eave - h * 0.06, s * (W / 2 + e)], [x1 + e, h * 0.96, m], [x0 - e, h * 0.96, m], ROOF, tile, [0, 0, 0]);
+  const t = u * 0.09;
+  M.strut([x0 - e, h * 0.97, m], [x1 + e, h * 0.97, m], t, TRIM, S.dark);
+  for (const [x, s] of [[x0 - e, -1], [x1 + e, 1]]) M.strut([x, h * 0.97, m], [x + s * u * 0.1, h * 1.1, m], t, TRIM, S.dark, true);
+  const mid = (x0 + x1) / 2;
+  M.quad([mid - L * 0.1, 0, W / 2 + o], [mid + L * 0.1, 0, W / 2 + o], [mid + L * 0.1, eave * 0.82, W / 2 + o], [mid - L * 0.1, eave * 0.82, W / 2 + o], ACC, rgb(S.P.accent[1]), [mid, 0, 0]);
+  for (const x of [mid - L * 0.32, mid + L * 0.32]) M.quad([x - L * 0.08, eave * 0.35, W / 2 + o], [x + L * 0.08, eave * 0.35, W / 2 + o], [x + L * 0.08, eave * 0.8, W / 2 + o], [x - L * 0.08, eave * 0.8, W / 2 + o], WIN, S.dark, [x, 0, 0]);
+  // the rack
+  const rx = w * 0.44, rh = h * 0.45, p = u * 0.05;
+  for (const z of [-0.36, 0.36]) M.strut([rx, 0, d * z], [rx, rh, d * z], p, TRIM, wood);
+  M.strut([rx, rh, -d * 0.4], [rx, rh, d * 0.4], p, TRIM, wood, true);
+  if (rng() < 0.6) M.quad([rx, rh * 0.3, -d * 0.3], [rx, rh * 0.3, d * 0.3], [rx, rh, d * 0.3], [rx, rh, -d * 0.3], TRIM, rgb(S.P.roof[3]), [0, 0, 0]);
+  return null;
+}
+
 // ------------------------------------------------------------ the farm village
 // barn: red boards under a gambrel roof, white trim, big doors on the gable end, a hay loft door
 function buildBarn(M, S) {
@@ -2108,6 +2274,23 @@ function buildBales(M, S) {
 }
 
 // a container ship moored in a basin: not a file, just the harbour's life. Bow towards +x.
+// a fisher's sampan at its mooring: a wooden hull turned up at both ends, with a hooped mat over the middle
+export function sampanGeometry({ len: L, beam: B, seed = 1 }) {
+  const M = new Builder(), rng = mulberry32(seed * 2654435761 + 11), hull = rgb([PALETTE.corten[2], PALETTE.roof[1], PALETTE.corten[1]][seed % 3]), deck = rgb(PALETTE.wood[0]), mat = rgb(rng() < 0.7 ? '#c4a875' : PALETTE.primary[0]);
+  const fb = B * 0.42, a = L * 0.3, up = B * 0.36;
+  M.box(-a, a, 0, fb, -B / 2, B / 2, [TRIM, hull], [TRIM, deck]);
+  for (const s of [-1, 1]) {
+    const x = s * a, tip = s * L / 2, n = B * 0.2, y = fb + up;
+    for (const z of [-1, 1]) M.quad([x, 0, z * B / 2], [tip, fb * 0.7, z * n], [tip, y, z * n], [x, fb, z * B / 2], TRIM, hull, [x, fb / 2, 0]);
+    M.quad([tip, fb * 0.7, -n], [tip, fb * 0.7, n], [tip, y, n], [tip, y, -n], TRIM, hull, [x, fb, 0]);
+    M.quad([x, fb, -B / 2], [x, fb, B / 2], [tip, y, n], [tip, y, -n], TRIM, deck, [x, 0, 0]);
+  }
+  const arc = Array.from({ length: 6 }, (_, k) => k / 5 * Math.PI).map(t => [Math.cos(t) * B * 0.46, fb + Math.sin(t) * B * 0.62]), c = L * 0.19;
+  for (let k = 0; k < 5; k++) M.quad([-c, arc[k][1], arc[k][0]], [c, arc[k][1], arc[k][0]], [c, arc[k + 1][1], arc[k + 1][0]], [-c, arc[k + 1][1], arc[k + 1][0]], ROOF, mat, [0, fb, 0]);
+  for (const s of [-1, 1]) for (let k = 0; k < 5; k++) M.tri([s * c, fb, 0], [s * c, arc[k][1], arc[k][0]], [s * c, arc[k + 1][1], arc[k + 1][0]], TRIM, rgb(PALETTE.accent[3]), [0, fb, 0]);
+  return M.geometry();
+}
+
 export function shipGeometry({ len, beam, seed = 1 }) {
   const M = new Builder(), rng = mulberry32(seed * 2654435761 + 7);
   const P = PALETTE, hullC = rgb([P.primary[0], P.accent[3], P.corten[2], P.green[1]][Math.floor(rng() * 4)]);
@@ -2145,7 +2328,7 @@ const BUILDERS = { slab: buildSlab, tower: buildTower, setback: buildSetback, po
   containers: buildContainers, tanks: buildTanks, warehouse: buildWarehouse, lighthouse: buildLighthouse,
   college: buildCollege, chapel: buildChapel, library: buildLibrary,
   pilotis: buildPilotis, congress: buildCongress, cathedral: buildCathedral,
-  supertall: buildSupertall, needle: buildNeedle,
+  supertall: buildSupertall, needle: buildNeedle, obelisk: buildObelisk, handshake: buildHandshake, rising: buildRising, cottage: buildCottage,
   barn: buildBarn, silo: buildSilo, windmill: buildWindmill, bales: buildBales,
   factory: buildFactory, cooling: buildCooling,
   lab: buildLab, datacenter: buildDatacenter, greenhouse: buildGreenhouse, ring: buildRing,
@@ -2167,7 +2350,7 @@ const DEFAULT_ROOF = {
   containers: FLAT, tanks: FLAT, warehouse: FLAT, lighthouse: FLAT,
   college: FLAT, chapel: FLAT, library: FLAT,
   pilotis: FLAT, congress: FLAT, cathedral: FLAT,
-  supertall: FLAT, needle: FLAT,
+  supertall: FLAT, needle: FLAT, obelisk: FLAT, handshake: FLAT, rising: FLAT, cottage: FLAT,
   barn: FLAT, silo: FLAT, windmill: FLAT, bales: FLAT,
   factory: FLAT, cooling: FLAT,
   lab: FLAT, datacenter: FLAT, greenhouse: FLAT, ring: FLAT,
@@ -2193,5 +2376,6 @@ export function buildingGeometry(spec = {}) {
   const M = new Builder();
   const T = BUILDERS[form](M, S);
   if (T) addProps(M, S, T);
+  if (form === 'site' && props.works) lightSite(M, S);
   return M.geometry();
 }

@@ -10,7 +10,7 @@
     "score": 0.6,
     "reasons": ["avenues radiating from one centre","buildings of a fairly even height"],
     "runnerUp": "manhattan",
-    "ranking": [["paris",0.6],["manhattan",0.53],["barcelona",0.5],["tokyo",0.43],["venice",0.27],["industrial",0.21],["hongkong",0.12],["la",0.04],["farm",0],["desert",0],["capital",0],["mountain",0],["university",0],["port",0],["themepark",0],["resort",0],["science",0],["smalltown",0]],
+    "ranking": [["paris",0.6],["manhattan",0.53],["barcelona",0.5],["tokyo",0.43],["venice",0.27],["industrial",0.21],["hongkong",0.12],["la",0.04],["farm",0],["desert",0],["shenzhen",0],["capital",0],["mountain",0],["university",0],["port",0],["themepark",0],["resort",0],["science",0],["smalltown",0]],
     "states": [],
     "chip": false,
     "metrics": {
@@ -42,6 +42,7 @@
       "totalFiles": 309,
       "history": true,
       "ageYears": 4.853932998707126,
+      "filesPerWeek": 0.43036855909181393,
       "commitsPerWeek": 4.540585715188863,
       "staleShare": 0.07339449541284404,
       "foundingShare": 1,

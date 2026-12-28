@@ -24,7 +24,7 @@ function shortLabel(t) {
   return s.length > 22 ? s.slice(0, 21) + '…' : s;
 }
 
-export const CITY_KINDS = ['farm', 'desert', 'capital', 'mountain', 'university', 'port', 'industrial', 'science', 'themepark', 'resort', 'smalltown', 'manhattan', 'hongkong', 'tokyo', 'la', 'paris', 'venice', 'barcelona'];
+export const CITY_KINDS = ['farm', 'desert', 'shenzhen', 'capital', 'mountain', 'university', 'port', 'industrial', 'science', 'themepark', 'resort', 'smalltown', 'manhattan', 'hongkong', 'tokyo', 'la', 'paris', 'venice', 'barcelona'];
 
 // ---------------------------------------------------------------- shared helpers
 
@@ -813,6 +813,112 @@ const PLANNERS = {
     };
   },
 
+  // a city put up overnight (Shenzhen): the tallest towers in ranks behind one long avenue, the
+  // most-depended-on file the tallest of them, looking down a green axis to the bay; superblocks round
+  // them; the tests and docs in urban villages, packed so close that neighbours could shake hands; the
+  // newest files on red earth just filled in from the sea, all pits and cranes, with plots to spare; and
+  // in the middle of that, at the end of the axis, the fishing village it all started from: the oldest
+  // files that never grew big, in cottages on the beach, their boats at the jetty.
+  shenzhen(ds, ctx) {
+    const files = ctx.files;
+    const items = ds.flatMap(d => d.items.map(it => ({ ...it, d }))).filter(it => it.i !== ctx.hub), N = items.length;
+    const code = it => !['cfg', 'doc', 'lock'].includes(files[it.i].lang);
+    const villagers = new Set(items.filter(it => PERIPH_RE.test(it.d.name + '/') || PERIPH_RE.test(outerPath(files[it.i].p))).map(it => it.i));
+    const village = it => villagers.has(it.i);
+    const strip = items.filter(it => code(it) && !village(it)).sort((a, b) => files[b.i].loc - files[a.i].loc).slice(0, clamp(Math.round(N * 0.05), 4, 60));
+    const towers = new Set(strip.map(it => it.i));
+    const old = items.filter(it => code(it) && !towers.has(it.i) && !files[it.i].gone).sort((a, b) => files[a.i].born - files[b.i].born || a.i - b.i).slice(0, clamp(Math.round(N * 0.035), 4, 12));
+    const founders = new Set(old.map(it => it.i));
+    const fresh = new Set(items.filter(it => code(it) && !village(it) && !towers.has(it.i) && !founders.has(it.i) && !files[it.i].gone).sort((a, b) => files[b.i].born - files[a.i].born).slice(0, clamp(Math.round(N * 0.1), 2, 90)).map(it => it.i));
+    const lots = [], blocks = [], labels = [];
+    // how long the avenue is: the city is a little wider than it's deep. A big one has a wider avenue and
+    // axis, and a taller tower, or they'd be lost in it
+    const rough = sum(items.filter(it => !towers.has(it.i) && !fresh.has(it.i) && !founders.has(it.i)).map(it => it.a)), long = Math.max(14, Math.sqrt(rough * 1.5) * 1.3), big = Math.max(1, Math.sqrt(long / 26));
+    const AV = big, AXIS = 5 * big; // half the avenue; the green axis' width
+    // the ranks: the biggest nearest the middle
+    const side = it => clamp(Math.sqrt(it.a) * 0.95, 1.1, 2.3) * Math.sqrt(big), ranks = clamp(Math.round(sum(strip.map(it => side(it) + 1.2)) / (long - AXIS)), 1, 3);
+    const deep = 3 * Math.sqrt(big), half = Array.from({ length: ranks }, () => [AXIS / 2 + 0.5, AXIS / 2 + 0.5]);
+    strip.forEach((it, n) => {
+      const r = n % ranks, k = Math.floor(n / ranks) % 2, s = side(it), x = (k ? 1 : -1) * (half[r][k] + s / 2), z = -AV - deep * (r + 0.5) - 0.3 * r;
+      half[r][k] += s + (Math.floor(n / ranks / 2) % 3 === 2 ? 2.1 : 0.75); // (a side street after every third)
+      blocks.push({ poly: rectPoly(x - s / 2 - 0.2, z - deep / 2, x + s / 2 + 0.2, z + deep / 2), type: n % 3 ? 'plaza' : 'lawn' });
+      lots.push({ i: it.i, x, z, w: s * 0.86, d: s * 0.86, rot: 0 });
+    });
+    const back = AV + (deep + 0.3) * ranks; // how far back the ranks go
+    blocks.push({ poly: rectPoly(-AXIS / 2, -Math.max(back, AV + 5 * big), AXIS / 2, -AV), type: 'plaza' });
+    lots.push({ i: ctx.hub, x: 0, z: -AV - 2.6 * big, w: 2.3 * big, d: 2.3 * big, rot: 0 });
+    // everything else, in superblocks: a district's code by the dozen, its tests and docs in villages
+    const cells = [];
+    for (const d of ds) {
+      const rest = d.items.filter(it => it.i !== ctx.hub && !towers.has(it.i) && !fresh.has(it.i) && !founders.has(it.i));
+      for (const c of chunk(rest.filter(it => !village(it)), 11)) cells.push({ d, items: c, a: sum(c.map(it => it.a)) / 0.8 + 0.6 });
+      for (const c of chunk(rest.filter(village), 16)) cells.push({ d, village: true, items: c, a: sum(c.map(it => it.a)) * 0.8 + 0.4 });
+    }
+    const all = sum(cells.map(c => c.a)), L = Math.max(2 * Math.max(...half.flat()), long);
+    // (where a rank stops short of the end of the avenue, gardens)
+    half.forEach((h, r) => h.forEach((x, k) => { const z = -AV - (deep + 0.3) * r, a = x, b = L / 2; if (b - a > 0.8) blocks.push({ poly: k ? rectPoly(a, z - deep, b, z) : rectPoly(-b, z - deep, -a, z), type: 'park' }); }));
+    // the front of the city (between the avenue and the water, either side of the axis) is kept low: the
+    // villages, a superblock among every few of them, and then what else there's room for
+    const front = [], rear = [], low = cells.filter(c => c.village), high = cells.filter(c => !c.village);
+    for (let got = 0, n = 0; low.length || high.length; n++) {
+      const c = (n % 3 < 2 ? low.shift() ?? high.shift() : high.shift() ?? low.shift());
+      (got < all * 0.42 ? front : rear).push(c);
+      got += c.a;
+    }
+    const seen = new Set();
+    const lay = (list, x0, z0, W, D) => {
+      if (!list.length) return;
+      const root = hierarchy({ children: list }).sum(c => c.a || 0);
+      treemap().tile(treemapSquarify.ratio(1.2)).size([W, D]).paddingInner(0.75)(root);
+      for (const l of root.leaves()) {
+        const c = l.data, xa = x0 + l.x0, xb = x0 + l.x1, za = z0 + l.y0, zb = z0 + l.y1;
+        blocks.push({ poly: rectPoly(xa, za, xb, zb), type: !c.village && hash(c.items[0].i) < 0.45 ? 'lawn' : 'block' });
+        lots.push(...packRect(c.items, xa, za, xb, zb, c.village ? 0.02 : 0.14));
+        if (!seen.has(c.d) && c.d.name !== '·') { seen.add(c.d); labels.push({ text: c.d.name, x: (xa + xb) / 2, z: zb + 0.35 }); }
+      }
+    };
+    const sides = [[], []], load = [0, 0];
+    for (const c of front) { const k = load[0] <= load[1] ? 0 : 1; sides[k].push(c); load[k] += c.a; }
+    const FW = (L - AXIS) / 2 - 0.75, FD = Math.max(3, Math.max(...load) * 1.3 / FW), RD = sum(rear.map(c => c.a)) * 1.3 / L;
+    lay(sides[0], -L / 2, AV, FW, FD);
+    lay(sides[1], AXIS / 2 + 0.75, AV, FW, FD);
+    lay(rear, -L / 2, -back - 0.4 - RD, L, RD);
+    // down the middle, a park to the water; along the avenue, a strip of trees between its two roads
+    blocks.push({ poly: rectPoly(-AXIS / 2, AV, AXIS / 2, AV + FD), type: 'park' });
+    for (let x = -L / 2; x < L / 2 - 1; x += 6) blocks.push({ poly: rectPoly(x, -0.16 * big, Math.min(x + 5.2, L / 2), 0.16 * big), type: 'park' });
+    // the new ground: red earth out into the bay either side of the village, a pit to a plot, and half
+    // as many plots again with nothing on them yet
+    const K = Math.sqrt(big), VW = AXIS, z0 = AV + FD + 0.8, reach = (L - VW) / 2 - 0.3, pd = 2.5;
+    const cols = Math.max(2, Math.floor(reach / 2.7)), pw = reach / cols, rows = Math.max(2, Math.ceil((fresh.size * 1.5 + 2) / cols / 2));
+    const plots = [...items.filter(it => fresh.has(it.i)).map(it => ({ it })), ...Array.from({ length: 2 * cols * rows - fresh.size }, () => ({}))];
+    plots.map((p, k) => ({ p, k: hash(k + 5) })).sort((a, b) => a.k - b.k).forEach(({ p }, n) => {
+      const c = n % (2 * cols), x = c < cols ? -L / 2 + (c + 0.5) * pw : VW / 2 + 0.3 + (c - cols + 0.5) * pw, z = z0 + (Math.floor(n / cols / 2) + 0.5) * pd;
+      blocks.push({ poly: rectPoly(x - pw / 2 + 0.22, z - pd / 2 + 0.22, x + pw / 2 - 0.22, z + pd / 2 - 0.22), type: 'earth' });
+      if (p.it) lots.push({ i: p.it.i, x, z, w: Math.min(pw - 0.8, 1.8), d: 1.6, rot: 0 });
+    });
+    const shore = z0 + rows * pd + 0.5;
+    // the village, down at the water's edge: a few crooked rows of cottages on the sand, a jetty and the boats
+    const across = clamp(Math.ceil(Math.sqrt(old.length * 1.3)), 2, Math.max(2, Math.floor(VW / (1.2 * big)))), lines = Math.ceil(old.length / across);
+    const cell = Math.min((VW - 0.6) / across, 1.75 * big), deepV = Math.min(cell * 0.86, (rows * pd - 0.4) / lines), sands = shore - lines * deepV - 0.2, jut = shore + 0.8 * big;
+    old.forEach((it, n) => {
+      const r = Math.floor(n / across), of = r === lines - 1 ? old.length - r * across : across, c = n % across - of / 2 + 0.5 + (r % 2 ? 0.14 : -0.14);
+      lots.push({ i: it.i, x: c * cell + (hash(n) - 0.5) * 0.14 * cell, z: shore + 0.2 - (r + 0.5) * deepV, w: cell * 0.86, d: deepV * 0.72, rot: (hash(n * 3 + 1) - 0.5) * 0.36 });
+    });
+    blocks.push({ poly: [[-VW / 2, sands], [VW / 2, sands], [VW / 2, shore], [VW * 0.32, jut], [-VW * 0.36, jut], [-VW / 2, shore]], type: 'beach' });
+    if (sands - z0 > 0.9) blocks.push({ poly: rectPoly(-VW / 2, z0, VW / 2, sands - 0.45), type: 'lawn' });
+    const boats = clamp(Math.round(old.length * 0.4), 3, 8), out = jut + (Math.ceil(boats / 2) * 0.78 + 0.7) * big;
+    const ships = Array.from({ length: boats }, (_, n) => ({ kind: 'sampan', x: (n % 2 ? 1 : -1) * (0.95 + hash(n * 7) * 0.12) * big, z: jut + (0.75 + Math.floor(n / 2) * 0.78) * big, len: 1.35 * big, beam: 0.42 * big, rot: (n % 2 ? 0 : Math.PI) + (hash(n * 5) - 0.5) * 0.3, seed: n + 1 }));
+    // the avenue's skyline: the biggest file's tower the tallest, coming down towards either end
+    const place = new Map(strip.map((it, n) => [it.i, n / Math.max(1, strip.length - 1)]));
+    return {
+      lots, blocks, labels, ships, ground: 'land', water: [rectPoly(-L / 2 - 90, shore, L / 2 + 90, shore + 90)],
+      bridges: [{ a: [L * 0.36, shore - 0.4], b: [L * 0.36, shore + 60], w: 0.7 * big }, { a: [0, jut - 0.3], b: [0, out], w: 0.3 * big }],
+      sites: [...fresh], towers: [...towers], founders: [...founders],
+      camera: { az: 58, el: 24, dist: 1.1 },
+      height: (i, rel) => i === ctx.hub ? 15.4 * big : towers.has(i) ? (10.4 - 5.2 * Math.pow(place.get(i), 0.75)) * K : founders.has(i) ? 0.95 * big : fresh.has(i) ? 1.58 : villagers.has(i) ? 1.0 + hash(i) * 0.5 : Math.min(1.0 + 1.5 * Math.pow(rel, 0.5), 4.6),
+    };
+  },
+
   // a planned capital: layers of the design laid out along a monumental axis. The foundation layer
   // (what everything else builds on) stands at the head, on a plaza by a lake, with the congress; each
   // layer above it steps back down the axis in rows of superblocks; and the biggest layer, with the
@@ -1253,9 +1359,9 @@ const PLANNERS = {
 // civic landmarks move to where they belong: the city hall faces the camera with the courthouse and
 // clock tower beside it; the port and the airport sit out at the edge. Each swaps lots with an
 // ordinary file of a similar size, so nobody ends up squeezed.
-function placeLandmarks(lots, files, hub, frontAz) {
+function placeLandmarks(lots, files, hub, frontAz, kept = []) { // (kept: files whose lots stay theirs)
   const root = r => files.findIndex(f => f.a?.r === r && !f.p.includes('/') && !f.gone); // a deleted README is no city hall
-  const marks = new Set([hub]);
+  const marks = new Set([hub, ...kept]);
   const live = [...lots.keys()].filter(i => lots[i] && lots[i].w > 0.01);
   if (live.length < 12) return;
   const area = i => lots[i].w * lots[i].d;
@@ -1332,7 +1438,7 @@ export function buildLayout(kind, { files, inDeg, hub, SIZE, frontAz }) {
     }
     if (best) { l.rot += best * Math.PI / 2; if (best % 2) [l.w, l.d] = [l.d, l.w]; }
   }
-  placeLandmarks(lots, files, hub, frontAz ?? L.camera?.az);
+  placeLandmarks(lots, files, hub, frontAz ?? L.camera?.az, [L.towers, L.sites, L.founders].flatMap(l => l ?? []));
   const districtOf = L.districtOf || (() => null);
   const heights = files.map((f, i) => L.height(i, f.loc / medLoc, districtOf(i)) * s);
 
@@ -1375,6 +1481,8 @@ export function buildLayout(kind, { files, inDeg, hub, SIZE, frontAz }) {
   return {
     kind,
     unit: s,
+    sites: L.sites ?? null, // (building sites, where the planner has a place for them)
+    towers: L.towers ?? null, founders: L.founders ?? null, // (and the overnight city's towers along the avenue, and its fishing village)
     lots,
     heights,
     hub,

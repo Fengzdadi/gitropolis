@@ -10,7 +10,7 @@
     "score": 1,
     "reasons": ["2 empty directories of stairs up to gson/src/main/java/com/google/gson/","terraces 7.6 directories up"],
     "runnerUp": "paris",
-    "ranking": [["mountain",1],["paris",0.77],["tokyo",0.7],["manhattan",0.27],["la",0.27],["venice",0.17],["barcelona",0.15],["hongkong",0.04],["industrial",0.01],["farm",0],["desert",0],["capital",0],["university",0],["port",0],["themepark",0],["resort",0],["science",0],["smalltown",0]],
+    "ranking": [["mountain",1],["paris",0.77],["tokyo",0.7],["manhattan",0.27],["la",0.27],["venice",0.17],["barcelona",0.15],["hongkong",0.04],["industrial",0.01],["farm",0],["desert",0],["shenzhen",0],["capital",0],["university",0],["port",0],["themepark",0],["resort",0],["science",0],["smalltown",0]],
     "states": [],
     "chip": false,
     "metrics": {
@@ -42,6 +42,7 @@
       "totalFiles": 262,
       "history": true,
       "ageYears": 17.625486126955156,
+      "filesPerWeek": 0.1315685479536612,
       "commitsPerWeek": 1.285239865134112,
       "staleShare": 0.2727272727272727,
       "foundingShare": 0.5950413223140496,

@@ -264,7 +264,7 @@ scene.background = new THREE.Color(0.012, 0.006, 0.03);
 const ISO_H = SIZE * 0.36;
 const camera = PIXEL
   ? new THREE.OrthographicCamera(-ISO_H * viewW() / viewH(), ISO_H * viewW() / viewH(), ISO_H, -ISO_H, -SIZE * 6, SIZE * 6)
-  : new THREE.PerspectiveCamera(50, viewW() / viewH(), 0.5, SIZE * 12);
+  : new THREE.PerspectiveCamera(50, viewW() / viewH(), SIZE * 0.004, SIZE * 12); // (any nearer, and from across the city the water can't be told from the ground just under it)
 // big cities: start closer and lower so it reads as a skyline, not a carpet
 const camK = N > 1000 ? 0.42 : N > 300 ? 0.6 : 0.8;
 camera.position.set(SIZE * camK, SIZE * camK * (N > 1000 ? 0.45 : 0.68), SIZE * camK);
@@ -1169,7 +1169,7 @@ function lastView(y, pages) {
     // (on the tallest of them, and not two on one corner; nor on the desert's needle, which has nowhere to
     // stand one. And of those about as tall round there on the one in front, where it's seen it isn't finished)
     const h = studio.heights, at = [], apart = Math.max(unit * 2.4, SIZE * 0.11), far = (a, b) => Math.hypot(B[a].x - B[b].x, B[a].z - B[b].z);
-    const can = all.filter(i => files[i].born >= y.from && !(layout.kind === 'desert' && i === studio.hub)).sort((a, b) => h[b] - h[a]), free = i => at.every(c => far(c.i, i) > apart);
+    const can = all.filter(i => files[i].born >= y.from && !(['desert', 'shenzhen'].includes(layout.kind) && i === studio.hub) && !studio.craned(i)).sort((a, b) => h[b] - h[a]), free = i => at.every(c => far(c.i, i) > apart);
     for (const k of can) {
       if (at.length === CRANES) break;
       if (!free(k)) continue;
@@ -1605,7 +1605,8 @@ if (layout) files.forEach((f, i) => {
 // is out of view once you zoom in): at the district's own building nearest the centre of its buildings
 // (weighted by size), so a district in several pieces still gets its sign on one of them
 if (PIXEL) labelEls.forEach(({ p }, k) => {
-  const m = labelMembers[k].filter(i => i < LIVE);
+  // (nor on the overnight city's fishing village, down at the water with files from every district)
+  const all = labelMembers[k].filter(i => i < LIVE), inland = all.filter(i => !layout?.founders?.includes(i)), m = inland.length ? inland : all;
   if (!m.length) return;
   let x = 0, z = 0, w = 0;
   for (const i of m) { const a = B[i].w * B[i].d + 1e-6; x += B[i].x * a; z += B[i].z * a; w += a; }

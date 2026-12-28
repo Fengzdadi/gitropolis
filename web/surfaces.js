@@ -59,7 +59,7 @@ const FACADE = /* glsl */`
         col = mix(col, col * 0.9, streak * fade);
       }
     }
-  } else if (abs(vSurfPart - 3.0) < 0.5 || vSurfPart > 5.5) {
+  } else if (abs(vSurfPart - 3.0) < 0.5 || abs(vSurfPart - 6.0) < 0.5) {
     // glass: a diagonal sky reflection sweeping across, 1-pixel mullion grid
     vec2 f = sFacade(vSurfWP, sN);
     float d = fract((f.x * 0.7 + f.y) / P(40.0));
@@ -122,6 +122,8 @@ const FACADE = /* glsl */`
       if (below < uPx * 2.2) col = vec3(0.88, 0.33, 0.05);
     }
   }
+  // a building site worked on through the night: its floodlights, what they light up, and the lamp on the crane
+  if (vUp > 0.5 && vSurfPart > 6.5) lampOn = vSurfPart < 7.5 ? 1.0 : 0.35;
   // (and light falls out of the door: a tent has no windows, but it glows at the foot)
   if (vUp > 0.5 && lampOn == 0.0 && abs(sN.y) < 0.5 && vFoot < P(8.0)) lampOn = 0.35;
   diffuseColor.rgb = col;
@@ -140,6 +142,12 @@ const GROUND = {
       wave = max(wave, w * sFade(c));
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.08, wave);`,
+  // raw earth: clods, and the ruts lorries leave
+  earth: /* glsl */`
+    float clod = sHash(floor(vSurfWP.xz / P(2.0)));
+    vec2 rut = vec2(vSurfWP.x + vSurfWP.z * 0.6, vSurfWP.z) / P(18.0);
+    float track = step(fract(rut.x), 0.09) + step(fract(rut.x + 0.22), 0.09);
+    diffuseColor.rgb *= 1.0 + step(0.9, clod) * 0.16 - step(clod, 0.08) * 0.2 - track * 0.2 * step(0.35, sHash(vec2(floor(rut.x), floor(rut.y))));`,
   // ploughed rows: a dark furrow every few art pixels, the crop between them a little patchy
   cropx: /* glsl */`
     vec2 c = vSurfWP.xz / vec2(P(3.0), P(2.0));
