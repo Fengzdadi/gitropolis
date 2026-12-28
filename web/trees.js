@@ -198,10 +198,10 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     // a tree grows up from its base when it's planted (before that it isn't there at all)
     const grow = sh => {
-      sh.uniforms.uTimeline = shared.uTimeline;
+      sh.uniforms.uLand = shared.uLand;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aBorn; uniform float uTimeline;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat gTree = smoothstep(aBorn, aBorn + 0.015, uTimeline); transformed *= gTree; if (gTree < 0.001) transformed.y -= 1e5;');
+        .replace('#include <common>', '#include <common>\nattribute float aBorn; uniform float uLand;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat gTree = smoothstep(aBorn, aBorn + 0.015, uLand); transformed *= gTree; if (gTree < 0.001) transformed.y -= 1e5;');
     };
     if (shared) { mat.onBeforeCompile = grow; mat.customProgramCacheKey = () => 'tree-grow'; }
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);

@@ -4,7 +4,7 @@
 // run (where two blocks are equally far) and how wide each street is — so we can paint asphalt only
 // where streets actually are and drive traffic down the right lanes.
 import * as THREE from 'three';
-import { LAND_LEAD } from './surfaces.js';
+import { landOpens, LAND_RISE, LAND_SPREAD } from './surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 
@@ -286,10 +286,12 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
     return i < 0 || j < 0 || i >= W || j >= W ? -1 : j * W + i;
   };
   const weight = new Float64Array(blocks.length), born = new Float64Array(blocks.length).fill(1);
+  const blockOf = new Int32Array(files.length).fill(-1); // by file: the block it stands on
   files.forEach((f, i) => {
     const p = sample(B[i].x, B[i].z);
     const id = p < 0 ? -1 : label[p];
     if (id < 0) return;
+    blockOf[i] = id;
     weight[id] += inDeg[i] + f.imp.length;
     born[id] = Math.min(born[id], t01(f.born));
   });
@@ -298,21 +300,37 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
   // --- when each block "opens": its first file's birth. Blocks with no files of their own (a park, a
   // plaza, a fallow field) open with the nearest files; a terrace never opens after one standing on it.
   const centroid = poly => [poly.reduce((a, q) => a + q[0], 0) / poly.length, poly.reduce((a, q) => a + q[1], 0) / poly.length];
+  const by = new Int32Array(blocks.length).map((_, id) => id); // whose buildings bring a block its traffic: its own, or those nearest
+  const built = new Uint8Array(blocks.length);
+  for (const id of blockOf) if (id >= 0) built[id] = 1;
   blocks.forEach((b, id) => {
-    if (born[id] < 1) return;
+    if (built[id]) return;
     const [cx, cz] = centroid(b.poly);
     let best = Infinity, bt = 0;
-    files.forEach((f, i) => { if (!(B[i].w > 0.01)) return; const d = Math.hypot(B[i].x - cx, B[i].z - cz); if (d < best) { best = d; bt = t01(f.born); } });
+    files.forEach((f, i) => { if (!(B[i].w > 0.01)) return; const d = Math.hypot(B[i].x - cx, B[i].z - cz); if (d < best) { best = d; bt = t01(f.born); if (blockOf[i] >= 0) by[id] = blockOf[i]; } });
     born[id] = best < Infinity ? bt : 0;
   });
   const raised = [...blocks.keys()].filter(id => blocks[id].h > 0);
   for (const a of raised) for (const c of raised) {
     if (blocks[c].h > blocks[a].h && born[c] < born[a] && inside(centroid(blocks[c].poly), blocks[a].poly)) born[a] = born[c];
   }
-  // G channel: when the nearest block opens (0–255 over the timeline); the street shader paves only then
-  const bornOf = p => { const q = vx[p] === INF ? -1 : p + vz[p] * W + vx[p]; const id = label[p] >= 0 ? label[p] : q >= 0 ? label[q] : -1; return id >= 0 ? born[id] : 0; };
-  for (let p = 0; p < W * W; p++) data[p * 4 + 1] = Math.round(Math.min(1, bornOf(p)) * 255);
-  const bornAt = (x, z) => { const p = sample(x, z); return p < 0 ? 0 : bornOf(p); };
+  // When the land comes up. A repo's first commit can open most of the city on one day: those blocks come up
+  // one after another, from the first out to the farthest (all of them still ahead of what's built on them)
+  let first = 0;
+  for (const id of blocks.keys()) if (born[id] < born[first] || born[id] === born[first] && weight[id] > weight[first]) first = id;
+  const mids = blocks.map(b => centroid(b.poly)), far = mids.map(c => Math.hypot(c[0] - mids[first][0], c[1] - mids[first][1])), farthest = Math.max(1e-6, ...far);
+  const opens = Float64Array.from(blocks, (b, id) => landOpens(born[id]) + LAND_SPREAD * far[id] / farthest);
+  for (const a of raised) for (const c of raised) {
+    if (blocks[c].h > blocks[a].h && opens[c] < opens[a] && inside(mids[c], blocks[a].poly)) opens[a] = opens[c];
+  }
+  const inTurn = [...blocks.keys()].sort((a, b) => opens[a] - opens[b]), turn = new Float64Array(blocks.length);
+  inTurn.forEach((id, k) => { turn[id] = k / blocks.length; });
+  // G channel: the nearest block's turn among them; the street shader paves up to uPaved (see paved)
+  const nearest = p => { const q = vx[p] === INF ? -1 : p + vz[p] * W + vx[p]; return label[p] >= 0 ? label[p] : q >= 0 ? label[q] : -1; };
+  for (let p = 0; p < W * W; p++) { const id = nearest(p); data[p * 4 + 1] = id >= 0 ? Math.ceil(turn[id] * 255) : 0; }
+  const bornAt = (x, z) => { const p = sample(x, z); const id = p < 0 ? -1 : nearest(p); return id < 0 ? 0 : born[id]; };
+
+  const opensNear = (x, z) => { const p = sample(x, z), id = p < 0 ? -1 : nearest(p); return id < 0 ? -1 : opens[id]; };
 
   // --- lanes: every block is circled by a lane halfway between its kerb and the street's centre line,
   // so the two blocks either side of a street give it traffic in both directions. Each side of a block
@@ -363,7 +381,7 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
       return Math.min(v[p], v[q]);
     });
     const lane = fill(roads).map(r => r * tex * 0.5), gap = fill(gaps);
-    if (road >= 1.5) lanes.push({ pts: offset(poly, out, lane), lane: road * tex * 0.5, weight: 0.15 + 0.85 * Math.sqrt(weight[id] / maxW), born: Math.max(0, born[id] - LAND_LEAD) }); // traffic comes with the road
+    if (road >= 1.5) lanes.push({ pts: offset(poly, out, lane), lane: road * tex * 0.5, weight: 0.15 + 0.85 * Math.sqrt(weight[id] / maxW), block: by[id] });
     // a line just off the kerb, where street trees go, kept far enough in from the lane that a tree's
     // canopy (up to ~0.18 unit) clears a passing bus (~0.1 unit either side of the lane); a side too
     // narrow for that gets none (where cars drive)
@@ -377,7 +395,7 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
     ? layout.land.map(poly => {
       let area = 0;
       for (let k = 0, m = poly.length - 1; k < poly.length; m = k++) area += (poly[m][0] - poly[k][0]) * (poly[m][1] + poly[k][1]);
-      return { pts: offset(poly, area > 0 ? 1 : -1, layout.unit * 0.9), lane: layout.unit * 0.4, weight: 1, born: 0 };
+      return { pts: offset(poly, area > 0 ? 1 : -1, layout.unit * 0.9), lane: layout.unit * 0.4, weight: 1, block: -1 };
     })
     : [];
 
@@ -387,8 +405,34 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
   const navigable = (x, z) => { const p = at(x, z); return p >= 0 && wet[p] === 1; };
   // how far a car at (x, z) is from the water, at least
   const clearance = (x, z) => { const p = at(x, z); return p < 0 || toWater[p] === 255 ? Infinity : (toWater[p] - 0.5) * tex; };
-  return { texture, alongTexture, dash, dashTurn: DASH_TURN, min: new THREE.Vector2(x0, x0), size: S, texel: tex, maxHalf, lanes, curbs, boats, drivable, navigable, clearance, blockBorn: born, bornAt };
+  return { texture, alongTexture, dash, dashTurn: DASH_TURN, min: new THREE.Vector2(x0, x0), size: S, texel: tex, maxHalf, lanes, curbs, boats, drivable, navigable, clearance, blockBorn: born, bornAt, blockOf, opens, opensNear, land: landClock(opens) };
 }
+
+// The land's own clock (uLand). It's the timeline's, except in the year in review: there a day goes by in
+// a blink, and what opens on it takes a moment to be laid, block after block.
+//   paved(t): how far down the line of blocks the streets are laid (uPaved)
+//   toward(t, to, dt): where a clock at t gets to in dt seconds, on its way to "to"
+const PLANTED = 0.045; // from when a block's up till its trees are
+function landClock(opens) {
+  const line = Float64Array.from(opens).sort(), n = line.length, sum = new Float64Array(n + 1);
+  line.forEach((t, k) => { sum[k + 1] = sum[k] + t; });
+  const upTo = t => { let lo = 0, hi = n; while (lo < hi) { const mid = (lo + hi) >> 1; if (line[mid] <= t) lo = mid + 1; else hi = mid; } return lo; };
+  // how many blocks' worth of work is done by then: most of it's laying them, the rest planting
+  const part = (t, takes) => { const a = upTo(t - takes), b = upTo(t); return a + ((b - a) * t - (sum[b] - sum[a])) / takes; };
+  const done = t => 0.8 * part(t, LAND_RISE) + 0.2 * part(t - LAND_RISE, PLANTED);
+  return {
+    paved(t) { const c = upTo(t - LAND_RISE * 0.6); return c >= n ? 2 : (c - 0.5) / n; },
+    toward(t, to, dt) {
+      const from = done(t), left = done(to) - from, most = dt * Math.min(Math.max(3, n / 1.7), Math.max(3, Math.abs(left) * 4));
+      if (Math.abs(left) <= most) return to;
+      const goal = from + Math.sign(left) * most;
+      let lo = Math.min(t, to), hi = Math.max(t, to);
+      for (let k = 0; k < 30; k++) { const mid = (lo + hi) / 2; if (done(mid) < goal) lo = mid; else hi = mid; }
+      return (lo + hi) / 2;
+    },
+  };
+}
+
 
 // push a polygon outward by `d` (mitred corners, clamped so sharp corners don't spike)
 // d is one distance, or one per side (side k runs from poly[k] to poly[k + 1])
@@ -456,7 +500,9 @@ const CAR_PAINT = ['#c0413b', '#f2efe9', '#2f6188', '#58585e', '#86bfd9', '#e883
 // (a couple of thousand matrices is nothing next to rendering the city). Every route is resampled
 // evenly and each sample remembers whether a vehicle may be there — cars hide where a lane would
 // cross water and reappear on the far bank, boats keep to the water.
-export function buildTraffic({ streets, unit }) {
+// up: by block, how many of its buildings stand (the last of them may be on its way up), and all: how many
+// will in the end. The first car comes with the first of them, the rest as the block fills
+export function buildTraffic({ streets, unit, all }) {
   const routes = [];
   const prep = (r, kind) => {
     const step = Math.max(streets.texel, r.lane * 0.5);
@@ -495,7 +541,7 @@ export function buildTraffic({ streets, unit }) {
       // busy streets get buses; one car in seven is a taxi
       const type = r.kind === 'boat' ? 'boat' : r.weight > 0.6 && id % 6 === 0 ? 'bus' : id % 7 === 3 ? 'taxi' : 'car';
       const L = type === 'bus' ? len * 2.2 : len;
-      vehicles.push({ ri, type, s0: (k / Math.max(1, n)) * r.L + Math.random() * len, speed: unit * (r.kind === 'boat' ? 0.25 : type === 'bus' ? 0.5 : 0.7) * (0.75 + Math.random() * 0.5), len: L, wid: type === 'bus' ? len * 0.62 : type === 'boat' ? len * 0.4 : len * 0.5 });
+      vehicles.push({ ri, type, after: 0.9 + (k * 0.618) % 1 * Math.max(0, (all[r.block] ?? 1) - 1), s0: (k / Math.max(1, n)) * r.L + Math.random() * len, speed: unit * (r.kind === 'boat' ? 0.25 : type === 'bus' ? 0.5 : 0.7) * (0.75 + Math.random() * 0.5), len: L, wid: type === 'bus' ? len * 0.62 : type === 'boat' ? len * 0.4 : len * 0.5 });
     }
   }
   // keep the city lively but not jammed
@@ -511,7 +557,7 @@ export function buildTraffic({ streets, unit }) {
     const r = routes[ri], n = r.pts.length;
     const xy = new Float32Array(n * 2), cum = new Float32Array(r.cum), ok = new Uint8Array(n), room = new Float32Array(r.room);
     r.pts.forEach(([x, z], k) => { xy[k * 2] = x; xy[k * 2 + 1] = z; ok[k] = r.ok[k] ? 1 : 0; });
-    return { kind: r.kind, born: r.born, L: r.L, n, xy, cum, ok, room };
+    return { kind: r.kind, block: r.block, L: r.L, n, xy, cum, ok, room };
   });
   for (const v of vehicles) v.ri = remap.get(v.ri);
   routes.length = 0;
@@ -534,11 +580,12 @@ export function buildTraffic({ streets, unit }) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), scl = new THREE.Vector3();
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 
-  function update(time, timeline, baseY) {
+  function update(time, up, baseY) {
     for (const { mesh, list } of Object.values(fleets)) {
       list.forEach((v, k) => {
         const r = routes[v.ri];
-        if (timeline < r.born) { mesh.setMatrixAt(k, hidden); return; }
+        const here = r.block < 0 ? 1 : Math.min(1, (up[r.block] - v.after) * 10 + 1e-6); // (the boats were there first)
+        if (here <= 1e-5) { mesh.setMatrixAt(k, hidden); return; }
         const s = ((v.s0 + time * v.speed) % r.L + r.L) % r.L;
         let lo = 0, hi = r.cum.length - 1;
         while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (r.cum[mid] <= s) lo = mid; else hi = mid; }
@@ -548,7 +595,7 @@ export function buildTraffic({ streets, unit }) {
         const t = (s - r.cum[lo]) / Math.max(1e-6, r.cum[lo + 1] - r.cum[lo]);
         pos.set(ax + (bx - ax) * t, v.type === 'boat' ? 0 : baseY, az + (bz - az) * t);
         q.setFromAxisAngle(UP, -Math.atan2(bz - az, bx - ax));
-        mesh.setMatrixAt(k, m.compose(pos, q, scl.set(v.len, v.len, v.wid)));
+        mesh.setMatrixAt(k, m.compose(pos, q, scl.set(v.len, v.len, v.wid).multiplyScalar(here)));
       });
       mesh.instanceMatrix.needsUpdate = true;
     }
