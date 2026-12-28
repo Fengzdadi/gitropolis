@@ -263,6 +263,8 @@
   #card-dialog .card-view img:not([src]) { display: none; }
   #card-dialog .card-view span { position: absolute; font-size: var(--t); }
   #card-dialog .card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #card-dialog .card-note { flex-basis: 100%; font-size: var(--t-small); color: #4a4458; }
+  #card-dialog .card-note[hidden] { display: none; }
   #card-dialog .card-hd + .card-hd { margin-right: auto; }
   #card-dialog .card-hd { font-size: var(--t); margin-right: 10px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
   /* the year in review, played over the city itself (story.js). --u: a unit of the panel's design, as many
@@ -478,6 +480,7 @@
 <link rel="modulepreload" href="titles.js">
 <link rel="modulepreload" href="specials.js">
 <link rel="modulepreload" href="nth.js">
+<link rel="modulepreload" href="post.js">
 <link rel="modulepreload" href="year.js">
 <link rel="modulepreload" href="png.js">
 </head>
