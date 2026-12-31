@@ -205,7 +205,7 @@ Some repos also get a condition on top of their plan. A repo with no recent comm
 | In the city | In your code |
 |---|---|
 | Footprint and height | lines of code |
-| Building type | what the file does: source files are towers, slabs and setbacks; tests are houses with a workshop or a garage, docs are houses with a porch, a bay window or dormers, and a big one of either is a terrace; configs and build scripts are sheds; type definitions are steel frames; index files are halls |
+| Building type | what the file does: source files are towers, slabs and setbacks, and a very short one is a corner shop; stylesheets are painters' studios, with more colours on the wall the longer they are; tests are houses with a workshop or a garage, docs are houses with a porch, a bay window or dormers, and a big one of either is a terrace; configs and build scripts are sheds; type definitions are steel frames; index files are halls |
 | Architectural era | when the file was born: old stone, mid-century, or new glass |
 | Materials and roof | the language: Rust, Go, Python, TypeScript, Swift, C# and others each build in their own vernacular |
 | Shops at street level | what the file exports: the more, the more shops; one that exports nothing only has a door |
@@ -221,6 +221,7 @@ Some repos also get a condition on top of their plan. A repo with no recent comm
 | Terrace · stairway | a package (subpackages are higher terraces) · the empty directories a path climbs through |
 | College · chapel · library | docs and books: a page · a table of contents · the most-linked page |
 | Container yard · warehouse · tank farm · factory | infrastructure as code: Kubernetes manifests · Helm, Kustomize and Ansible · jsonnet and Nix · Terraform |
+| Building site | one of the newest files: a pit, a frame or walls going up, by how much of it is written |
 | Crane on site | a file that's being edited heavily right now |
 | Ruin | a file nobody has touched in over two years |
 | Flash on a roof | touched by the commit now playing |

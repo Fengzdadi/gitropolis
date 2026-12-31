@@ -44,6 +44,7 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites:
   const recentChurn = files.map(f => t01(f.last) > 0.95 ? f.churn : 0);
   const cranes = top(recentChurn, kind === 'shenzhen' ? 0.05 : 0.015, 5);
   const locs = live.map(i => files[i].loc).sort((a, b) => a - b), medLoc = locs[N >> 1] || 1;
+  const srcLocs = live.filter(i => (files[i].a?.r || 'source') === 'source').map(i => files[i].loc).sort((a, b) => a - b), medSource = srcLocs[srcLocs.length >> 1] || medLoc;
   const crowdLoc = N > 6000 ? locs[Math.floor(N * 0.8)] : 0;
   // the overnight city: a tower whose file has been worked on lately isn't topped out (up to half of
   // them, the most worked on first), and there's a crane on it
@@ -177,8 +178,11 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites:
       else if (role !== 'docs' && (TRAIN_RE.test(f.p) || form === 'mega')) form = 'datacenter';
       else if (role !== 'docs' && ['slab', 'tower', 'setback', 'podium', 'hall', 'frame', 'house'].includes(form)) form = 'lab';
     }
+    // whatever kind of city is left with ordinary buildings: a stylesheet is a painter's studio, and a
+    // short source file isn't a house but the shop on the corner
+    if (role === 'style' && ['slab', 'tower', 'setback', 'podium', 'house'].includes(form)) form = 'studio';
     const era = town && hub ? 'old' : bornRank[i] < 0.34 ? 'old' : bornRank[i] < 0.67 ? 'mid' : 'new';
-    const LOW = { house: 1.1, shed: 1.4, hall: 1.4, plant: 1.4, cityhall: 1.8, courthouse: 1.4, port: 0.6, airport: 0.9, containers: 0.5, tanks: 0.7, warehouse: 0.8 };
+    const LOW = { house: 1.1, studio: 1.1, shed: 1.4, hall: 1.4, plant: 1.4, cityhall: 1.8, courthouse: 1.4, port: 0.6, airport: 0.9, containers: 0.5, tanks: 0.7, warehouse: 0.8 };
     let h = LOW[form] ? Math.min(b.h, unit * LOW[form]) : b.h;
     if (form === 'clocktower') h = Math.max(b.h, unit * 2.6);
     if (form === 'lighthouse') h = Math.max(b.h, unit * 3);
@@ -196,14 +200,17 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites:
     if (form === 'ruin') h *= 0.6;
     if (form === 'site' && kind !== 'shenzhen') h *= 0.35; // (there, the planner has made them low already)
     // a house says what it's for, and a big test or doc is a row of them, not one long one
-    const use = form === 'house' && (role === 'test' || role === 'docs') ? role : undefined;
-    const row = use && Math.min(ROW, Math.floor(Math.max(b.w, b.d) / Math.max(Math.min(b.w, b.d) * 0.75, unit)));
+    const use = form === 'house' && (role === 'test' || role === 'docs') ? role : form === 'house' && role === 'source' ? 'corner' : undefined;
+    const row = use && use !== 'corner' && Math.min(ROW, Math.floor(Math.max(b.w, b.d) / Math.max(Math.min(b.w, b.d) * 0.75, unit)));
     // the towers and blocks source is in: what's on the roof, and what's open in the street
     const fine = grand.has(i) && ['slab', 'tower', 'setback', 'podium'].includes(form);
     const shops = fine ? Math.min(4, Math.round(Math.log2(1 + (a.x || 0)))) : undefined;
     const top = fine ? { units: Math.min(4, Math.round(Math.log2(1 + (a.f || 0)) / 1.6)), garden: latest - f.last > 365 * 86400, solar: era === 'new' && i % 3 === 0 } : undefined;
+    // how far along a building site is: by how much of its file there is so far, against the rest of the
+    // source here, and a stage further if it's been back to (most new files haven't)
+    const stage = form === 'site' ? Math.min(2, (f.loc < medSource * 0.5 ? 0 : f.loc < medSource * 1.5 ? 1 : 2) + (f.churn > 1 ? 1 : 0)) : undefined;
     return {
-      use, row, shops, top, w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
+      stage, use, row, shops, top, hues: form === 'studio' ? Math.min(6, Math.max(2, Math.round(Math.log2(1 + f.loc)))) : undefined, w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
       // a small town's clock tower is old stone whatever the code is written in
       // prose has no vernacular: the campus is built in plain collegiate stone and brick
       style: (town && hub) || role === 'page' || form === 'library' ? 'default' : STYLE_BY_LANG[f.lang] || cityStyle,

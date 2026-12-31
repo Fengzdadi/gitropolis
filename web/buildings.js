@@ -36,7 +36,7 @@ export const PALETTE = {
   tin:      ['#7f948f'],                         // corrugated sheet
 };
 
-export const BASE_FORMS = ['slab', 'tower', 'setback', 'podium', 'house', 'shed', 'plant', 'hall', 'frame'];
+export const BASE_FORMS = ['slab', 'tower', 'setback', 'podium', 'house', 'studio', 'shed', 'plant', 'hall', 'frame'];
 export const LANDMARKS = ['cityhall', 'courthouse', 'clocktower', 'port', 'airport', 'ruin', 'site', 'mega'];
 export const INDUSTRY = ['containers', 'tanks', 'warehouse', 'lighthouse']; // the port city
 export const CAMPUS = ['college', 'chapel', 'library']; // the university town
@@ -391,7 +391,12 @@ const STYLE_ROOF = {
 const eps = g => Math.max(g.u * 0.012, 0.004);
 const lo = (g, f) => f ? g.z0 : g.x0, hi = (g, f) => f ? g.z1 : g.x1;
 const rectG = (cx, cz, w, d) => ({ x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2, u: Math.min(w, d) });
-const floorsFor = (g, ya, yb, k, cap) => clamp(Math.round((yb - ya) / (g.u * k)), 1, cap);
+// how many storeys there are up a wall, k of a block's width each, and how many bays along one. A block of
+// ordinary size and shape has at most what its style says; a taller or a longer one has more of the same
+// size, not the same number drawn out (g.v is that width: the block's own, within reason for its city)
+const MANY = 14;
+const floorsFor = (g, ya, yb, k) => clamp(Math.round((yb - ya) / (g.v * k)), 1, MANY);
+const baysFor = (g, span, k, max, min = 1) => clamp(Math.round(span / (g.v * k)), min, clamp(Math.round(max * span / g.v), max, MANY));
 
 // Flat quad laid on a visible face. f=0: the +z face (a..b along x), f=1: the +x face (a..b along z).
 function put(M, g, f, a, b, ya, yb, off, part, col) {
@@ -413,7 +418,7 @@ function windows(M, g, W) {
   const n = W.n, fh = (W.yb - W.ya) / n, off = W.off ?? eps(g);
   for (let f = W.only || 0; f < 2; f++) {
     const a0 = lo(g, f), span = hi(g, f) - a0;
-    const nc = W.ribbon ? 1 : clamp(Math.round(span / W.bay), 1, W.maxC || 4), bw = span / nc;
+    const nc = W.ribbon ? 1 : g.v ? baysFor(g, span, W.bay / g.u, W.maxC || 4) : clamp(Math.round(span / W.bay), 1, W.maxC || 4), bw = span / nc;
     for (let j = W.from || 0; j < n; j++) {
       const ya = W.ya + j * fh + fh * (W.y0 ?? (1 - W.wh) / 2), yb = ya + fh * W.wh;
       for (let i = 0; i < nc; i++) {
@@ -453,7 +458,7 @@ STY.rust = (M, S, g) => {
   plinth(M, g, gh, e * 0.8, [POD, S.base], steel);
   walls(M, g, ya, yb, [WALL, S.wall]);
   capSlab(M, g, yb, Y1, e * 0.8, steel, [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.6, lod > 1 ? 3 : 4), fh = (yb - ya) / n;
+  const n = floorsFor(g, ya, yb, 0.6), fh = (yb - ya) / n;
   if (S.era === 'old' && lod === 1) { // rust blotches
     const pc = S.pick('corten', 1);
     for (let f = 0; f < 2; f++) for (let k = 0; k < 2; k++) {
@@ -464,7 +469,7 @@ STY.rust = (M, S, g) => {
   }
   windows(M, g, { ya, yb, n, bay: u * 0.55, maxC: 3, ww: 0.3, wh: 0.28, col: S.win, part: GLASS });
   for (let f = 0; f < 2; f++) { // exposed columns
-    const a0 = lo(g, f), span = hi(g, f) - a0, nc = clamp(Math.round(span / (u * 0.55)), 1, lod > 1 ? 2 : 3);
+    const a0 = lo(g, f), span = hi(g, f) - a0, nc = baysFor(g, span, 0.55, 3);
     for (let k = 0; k <= nc; k++) {
       if (f && k === nc) continue;
       const a = clamp(a0 + span * k / nc, a0 + t / 2, a0 + span - t / 2);
@@ -491,7 +496,7 @@ function brutal(M, S, g, busy) {
   if (busy) { // second, inset crown slab: layered
     M.box(g.x0 + e, g.x1 - e, Y1, Y1 + ts * 0.5, g.z0 + e, g.z1 - e, [WALL, S.wall], [ROOF, S.flat]);
   }
-  const n = floorsFor(g, ya, yb, 0.62, lod > 1 ? 3 : 4), fh = (yb - ya) / n, st = Math.min(fh * 0.16, u * 0.07);
+  const n = floorsFor(g, ya, yb, 0.62), fh = (yb - ya) / n, st = Math.min(fh * 0.16, u * 0.07);
   for (let j = 1; j < n; j++) band(M, g, ya + j * fh - st / 2, ya + j * fh + st / 2, e * 1.5, sl, sl);
   windows(M, g, { ya, yb, n, bay: u * 0.5, maxC: 3, ww: 0.5, wh: 0.5, y0: 0.14, col: S.win, part: GLASS });
   if (busy && lod === 1 && n > 1) { // protruding boxes, each with a blue-glazed face
@@ -521,7 +526,7 @@ STY.go = (M, S, g) => {
   const ya = y0 + gh, yb = g.y1 - ts;
   walls(M, g, ya, yb, [WALL, S.wall]);
   capSlab(M, g, yb, g.y1, oh, [TRIM, S.white], [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.5, 8);
+  const n = floorsFor(g, ya, yb, 0.5);
   windows(M, g, { ya, yb, n, ribbon: true, rib: 0.86, wh: 0.44, col: S.win, part: GLASS });
   if (g.last) {
     const sw = Math.min(g.w * 0.15, u * 0.2), ax = g.x0 + g.w * 0.12, out = e * 2.2;
@@ -539,7 +544,7 @@ STY.python = (M, S, g) => {
   plinth(M, g, gh, e * 0.5, [POD, S.base], wt);
   walls(M, g, ya, yb, [WALL, S.wall]);
   capSlab(M, g, yb, Yt, e * 1.1, wt, [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.62, lod > 1 ? 3 : 3);
+  const n = floorsFor(g, ya, yb, 0.62);
   windows(M, g, { ya, yb, n, bay: u * 0.38, maxC: 2, ww: 0.4, wh: 0.62, col: S.win, part: GLASS, frame: [S.trim, 0.24] });
   if (lod === 1 && n > 1) band(M, g, ya + (yb - ya) * 0.5 - e * 0.25, ya + (yb - ya) * 0.5 + e * 0.25, e * 0.5, wt, wt);
   if (g.last) {
@@ -559,10 +564,10 @@ STY.js = (M, S, g) => {
   plinth(M, g, gh, e * 0.8, [POD, pk()], [TRIM, trimC]);
   walls(M, g, ya, yb, [WALL, wallC]);
   capSlab(M, g, yb, Y1, e * 1.4, [TRIM, capC], [ROOF, capC]);
-  const n = floorsFor(g, ya, yb, 0.55, lod > 1 ? 2 : 3), fh = (yb - ya) / n, wc = [S.win, S.white, pk(), S.win];
+  const n = floorsFor(g, ya, yb, 0.55), fh = (yb - ya) / n, wc = [S.win, S.white, pk(), S.win];
   windows(M, g, { ya, yb, n, bay: u * 0.42, maxC: 3, ww: 0.3 + rng() * 0.25, wh: 0.3 + rng() * 0.25, colFn: () => wc[Math.floor(rng() * 4)], part: GLASS, frame: lod === 1 ? [trimC, 0.18] : null });
   if (lod === 1 || g.last) { // mismatched bay
-    const f = rng() < 0.5 ? 0 : 1, a0 = lo(g, f), span = hi(g, f) - a0, bw = span * 0.3, a = a0 + span * (0.1 + rng() * 0.45), bc = pk();
+    const f = rng() < 0.5 ? 0 : 1, a0 = lo(g, f), span = hi(g, f) - a0, bw = Math.min(span * 0.3, g.v * 0.6), a = a0 + span * (0.1 + rng() * 0.45), bc = pk();
     const by = ya + (n > 1 ? fh : 0), bh = fh * 0.85, out = u * 0.12;
     ledge(M, g, f, a, a + bw, by, by + bh, out, [WALL, bc], [ROOF, pk()]);
     put(M, f ? { ...g, x1: g.x1 + out } : { ...g, z1: g.z1 + out }, f, a + bw * 0.2, a + bw * 0.8, by + bh * 0.25, by + bh * 0.75, eps(g), GLASS, S.win);
@@ -585,10 +590,10 @@ STY.ts = (M, S, g) => {
   plinth(M, g, gh, e * 0.5, [POD, S.base], tr);
   walls(M, g, ya, yb, [glass ? GLASS : WALL, S.wall]);
   capSlab(M, g, yb, Y1, e * 0.6, tr, [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.4, 8), fh = (yb - ya) / n, t = u * 0.022, sp = fh * 0.12, o2 = eps(g) * 1.3;
+  const n = floorsFor(g, ya, yb, 0.4), fh = (yb - ya) / n, t = u * 0.022, sp = fh * 0.12, o2 = eps(g) * 1.3;
   if (!glass) windows(M, g, { ya, yb, n, bay: u * 0.42, maxC: 4, ww: 0.78, wh: 0.62, col: S.win, part: GLASS });
   for (let f = 0; f < 2; f++) {
-    const a0 = lo(g, f), span = hi(g, f) - a0, nc = clamp(Math.round(span / (u * 0.42)), 2, 5);
+    const a0 = lo(g, f), span = hi(g, f) - a0, nc = baysFor(g, span, 0.42, 5, 2);
     for (let k = 0; k <= nc; k++) {
       const a = clamp(a0 + span * k / nc, a0 + t / 2, a0 + span - t / 2);
       put(M, g, f, a - t / 2, a + t / 2, ya, yb, o2, TRIM, S.trim);
@@ -615,10 +620,10 @@ STY.java = (M, S, g) => {
   plinth(M, g, gh, e * 0.5, [POD, S.base], tr);
   walls(M, g, ya, yb, [WALL, S.wall]);
   capSlab(M, g, yb, Y1, e * 0.9, tr, [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.42, 8), fh = (yb - ya) / n, t = u * 0.02, o2 = eps(g) * 1.3;
+  const n = floorsFor(g, ya, yb, 0.42), fh = (yb - ya) / n, t = u * 0.02, o2 = eps(g) * 1.3;
   windows(M, g, { ya, yb, n, ribbon: true, rib: 0.92, wh: 0.5, col: S.win, part: GLASS });
   for (let f = 0; f < 2; f++) { // identical pane dividers
-    const a0 = lo(g, f), span = hi(g, f) - a0, nc = clamp(Math.round(span / (u * 0.34)), 2, 5);
+    const a0 = lo(g, f), span = hi(g, f) - a0, nc = baysFor(g, span, 0.34, 5, 2);
     for (let k = 1; k < nc; k++) put(M, g, f, a0 + span * k / nc - t / 2, a0 + span * k / nc + t / 2, ya, yb, o2, TRIM, S.trim);
   }
   if (g.last) {
@@ -636,7 +641,7 @@ STY.ruby = (M, S, g) => {
   walls(M, g, ya, yb, [WALL, S.wall]);
   capSlab(M, g, yb, yb + ch * 0.6, e * 0.8, cream, null);
   capSlab(M, g, yb + ch * 0.6, g.y1, e * 1.6, cream, [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.6, 3);
+  const n = floorsFor(g, ya, yb, 0.6);
   windows(M, g, { ya, yb, n, bay: u * 0.4, maxC: 2, ww: 0.4, wh: 0.62, col: S.win, part: GLASS, frame: [S.trim, 0.22] });
   const q = u * 0.07;
   ledge(M, g, 0, g.x0, g.x0 + q, ya, yb, e * 0.4, cream, null); ledge(M, g, 0, g.x1 - q, g.x1, ya, yb, e * 0.4, cream, null);
@@ -644,7 +649,7 @@ STY.ruby = (M, S, g) => {
   if (lod === 1) { // cornice brackets
     const dk = [TRIM, S.pick('ruby', 1)];
     for (let f = 0; f < 2; f++) {
-      const a0 = lo(g, f), span = hi(g, f) - a0, nb = clamp(Math.round(span / (u * 0.22)), 3, 5), bw = u * 0.045;
+      const a0 = lo(g, f), span = hi(g, f) - a0, nb = baysFor(g, span, 0.22, 5, 3), bw = u * 0.045;
       for (let k = 0; k < nb; k++) { const a = a0 + span * (k + 0.5) / nb; ledge(M, g, f, a - bw / 2, a + bw / 2, yb - ch * 0.3, yb + ch * 0.6, e * 1.1, dk, dk); }
     }
   }
@@ -660,25 +665,24 @@ STY.php = (M, S, g) => {
   plinth(M, mg, gh, e * 0.4, [POD, S.base], [TRIM, S.trim]);
   walls(M, mg, ya, yb, [WALL, S.wall]);
   capSlab(M, mg, yb, Yb, e * 0.6, [TRIM, S.trim], [ROOF, tin]);
-  const n = floorsFor(g, ya, yb, 0.55, lod > 1 ? 2 : 3), fh = (yb - ya) / n, wc = [S.win, S.white, S.win, pk()];
+  const n = floorsFor(g, ya, yb, 0.55), fh = (yb - ya) / n, wc = [S.win, S.white, S.win, pk()];
   windows(M, mg, { ya, yb, n, bay: u * 0.4, maxC: 3, ww: 0.28 + rng() * 0.25, wh: 0.3 + rng() * 0.3, colFn: () => wc[Math.floor(rng() * 4)], part: GLASS });
   if (lod === 1 && n > 1) { // exterior stair
     const sz = mg.z1 + e * 1.2, sx = mg.x0 + g.w * 0.1;
     M.strut([sx, ya, sz], [sx + g.w * 0.34, ya + (yb - ya) * 0.55, sz], e * 0.55, TRIM, S.pick('wood'));
   }
   if (annex) { // lean-to on the side
-    const ah = H * 0.42, ac = pk(), z0 = g.z0 + g.d * 0.28;
+    const ah = Math.min(H * 0.42, g.v * 1.4), ac = pk(), z0 = g.z0 + g.d * 0.28;
     M.boxH(mg.x1, g.x1, z0, g.z1, y0, [ah, ah * 0.62, ah, ah * 0.62], [WALL, ac], [ROOF, tin]);
-    put(M, g, 0, mg.x1 + aw * 0.2, mg.x1 + aw * 0.7, y0 + ah * 0.3, y0 + ah * 0.6, eps(g), GLASS, S.win);
-    put(M, g, 1, z0 + g.d * 0.12, z0 + g.d * 0.4, y0 + ah * 0.0, y0 + ah * 0.55, eps(g), TRIM, S.dark);
+    put(M, g, 0, mg.x1 + aw * 0.2, mg.x1 + Math.min(aw * 0.7, aw * 0.2 + g.v * 0.4), y0 + ah * 0.3, y0 + ah * 0.6, eps(g), GLASS, S.win);
+    put(M, g, 1, z0 + g.d * 0.12, z0 + Math.min(g.d * 0.4, g.d * 0.12 + g.v * 0.4), y0 + ah * 0.0, y0 + ah * 0.55, eps(g), TRIM, S.dark);
   }
   if (ef > 0) { // the bolted-on floor, shoved off to one side
     const ew = g.w * 0.62, ed = g.d * 0.58, ex = mg.cx - g.w * 0.1, ez = g.cz - g.d * 0.12, c = pk(), ec = pk();
     M.box(ex - ew / 2, ex + ew / 2, Yb, g.y1 - ef * 0.28, ez - ed / 2, ez + ed / 2, [WALL, c], null, ['top']);
     M.boxH(ex - ew / 2 - e, ex + ew / 2 + e, ez - ed / 2 - e, ez + ed / 2 + e, g.y1 - ef * 0.28, [g.y1, g.y1, g.y1 - ef * 0.2, g.y1 - ef * 0.2], [TRIM, ec], [ROOF, tin]);
-    const eg = rectG(ex, ez, ew, ed);
-    put(M, eg, 0, ex - ew * 0.3, ex + ew * 0.1, Yb + ef * 0.15, Yb + ef * 0.5, eps(g), GLASS, S.win);
-    put(M, eg, 1, ez - ed * 0.25, ez + ed * 0.2, Yb + ef * 0.15, Yb + ef * 0.5, eps(g), GLASS, S.win);
+    const eg = { ...rectG(ex, ez, ew, ed), v: g.v };
+    windows(M, eg, { ya: Yb, yb: Yb + ef * 0.65, n: 1, bay: eg.u * 0.6, maxC: 2, ww: 0.45, wh: 0.54, col: S.win, part: GLASS });
     return { cx: ex, cz: ez, w: ew * 0.2, d: ed * 0.2, y: g.y1, ex: 0, flat: false };
   }
   return done(mg, Yb, e * 0.6);
@@ -717,7 +721,7 @@ STY.dart = (M, S, g) => {
   plinth(M, g, gh, e * 0.4, [POD, S.base], wt);
   walls(M, g, ya, yb, [WALL, S.wall]);
   capSlab(M, g, yb, g.y1, e * 0.7, wt, [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.5, lod > 1 ? 3 : 5), fh = (yb - ya) / n, out = u * 0.1;
+  const n = floorsFor(g, ya, yb, 0.5), fh = (yb - ya) / n, out = u * 0.1;
   windows(M, g, { ya, yb, n, bay: u * 0.5, maxC: 2, ww: 0.44, wh: 0.5, col: S.win, part: GLASS, frame: [S.trim, 0.16] });
   for (let f = 0; f < 2; f++) { // a deck and its rail, left and right by turns
     const a0 = lo(g, f), span = hi(g, f) - a0;
@@ -736,7 +740,7 @@ STY.swift = (M, S, g) => {
   plinth(M, g, gh, e * 1.5, [POD, S.base], wt);
   walls(M, g, ya, yb, [GLASS, S.wall]);
   capSlab(M, g, yb, g.y1, out, wt, [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.42, lod > 1 ? 4 : 7), fh = (yb - ya) / n;
+  const n = floorsFor(g, ya, yb, 0.42), fh = (yb - ya) / n;
   for (let j = 1; j < n; j++) band(M, g, ya + j * fh - ts * 0.4, ya + j * fh + ts * 0.4, out, wt, wt);
   if (g.grounded) put(M, g, 0, g.cx - g.w * 0.12, g.cx + g.w * 0.12, ya, ya + fh * 0.7, eps(g) * 1.4, TRIM, S.accent); // the way in
   return done(g, g.y1, out);
@@ -752,7 +756,7 @@ STY.lua = (M, S, g) => {
   capSlab(M, g, yb, Y1, e * 1.4, wl, [ROOF, S.flat]);
   windows(M, g, { ya, yb, n: 1, ribbon: true, rib: 0.9, wh: 0.84, col: S.win, part: GLASS });
   for (let f = 0; f < 2; f++) {
-    const a0 = lo(g, f) + u * 0.05, span = hi(g, f) - lo(g, f) - u * 0.1, nc = clamp(Math.round(span / (u * 0.16)), 3, lod > 1 ? 5 : 8), t = u * 0.035;
+    const a0 = lo(g, f) + u * 0.05, span = hi(g, f) - lo(g, f) - u * 0.1, nc = baysFor(g, span, 0.16, 8, 3), t = u * 0.035;
     for (let k = 0; k <= nc; k++) { const a = a0 + span * k / nc; ledge(M, g, f, a - t / 2, a + t / 2, ya, yb, e * 1.1, wl, null); }
   }
   if (g.last) { const r = u * 0.24; M.loft(g.cx + g.w * 0.16, g.cz - g.d * 0.12, [[Y1, r, r], [Y1 + hs * 0.62, r * 0.78, r * 0.78], [g.y1, r * 0.3, r * 0.3]], 8, [TRIM, S.domeC], { cap: [TRIM, S.domeC] }); }
@@ -766,10 +770,10 @@ STY.csharp = (M, S, g) => {
   plinth(M, g, gh, e * 0.8, [POD, S.base], fr);
   walls(M, g, ya, yb, [WALL, S.wall]);
   capSlab(M, g, yb, g.y1, e * 1.8, [TRIM, S.accent], [ROOF, S.flat]);
-  const n = floorsFor(g, ya, yb, 0.7, lod > 1 ? 2 : 4), fh = (yb - ya) / n;
+  const n = floorsFor(g, ya, yb, 0.7), fh = (yb - ya) / n;
   windows(M, g, { ya, yb, n, bay: u * 0.5, maxC: 3, ww: 0.62, wh: 0.52, col: S.win, part: GLASS });
   for (let f = 0; f < 2; f++) {
-    const a0 = lo(g, f), span = hi(g, f) - a0, nc = clamp(Math.round(span / (u * 0.5)), 1, 3);
+    const a0 = lo(g, f), span = hi(g, f) - a0, nc = baysFor(g, span, 0.5, 3);
     for (let k = 0; k <= nc; k++) { if (f && k === nc) continue; const a = clamp(a0 + span * k / nc, a0 + t / 2, a0 + span - t / 2); ledge(M, g, f, a - t / 2, a + t / 2, ya, yb, out, fr, null); }
     if (lod === 1) for (let j = 0; j < n; j++) { // a brace a floor, one way and then the other
       const k = j % nc, up = (j + f) % 2, x0 = a0 + span * k / nc, x1 = a0 + span * (k + 1) / nc, y = ya + j * fh, p = (a, yy) => f ? [g.x1 + out * 0.6, yy, a] : [a, yy, g.z1 + out * 0.6];
@@ -784,7 +788,8 @@ function styleBlock(M, S, o) {
   const { cx, cz, w, d, y0, y1 } = o;
   const g = { cx, cz, w, d, y0, y1, x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2, u: Math.min(w, d), H: y1 - y0,
     grounded: o.ground !== false, last: !!o.last, wallPart: o.wallPart, wallCol: o.wallCol };
-  g.e = g.u * 0.05;
+  const unit = S.spec.cu ? S.spec.cu / 0.13 : g.u;
+  g.e = g.u * 0.05; g.v = clamp(g.u, unit * 0.6, unit * 1.05);
   return STY[S.style](M, S, g);
 }
 
@@ -1191,8 +1196,84 @@ function houseRow(M, S, w, d, h, n, use) {
   return roofOn(M, S, { cx: 0, cz: 0, w, d, y: wallH, ex: e * 1.4, flat: true }, S.roof, rise, 'x');
 }
 
+// a short source file is the shop on the corner: the corner cut off for the door, a window and an awning
+// down each street, somebody's rooms above. (Its front is the longer side.)
+function cornerShop(M, S) {
+  const turned = S.d > S.w, out = S.u * 0.12, w = (turned ? S.d : S.w) - out, d = (turned ? S.w : S.d) - out, h = S.h, u = Math.min(w, d), rt = S.roof;
+  const c = u * 0.3, e = u * 0.04, x1 = w / 2, z1 = d / 2, rise = rt === 'flat' ? 0 : planRoof('hip', w, d, h, 0.4), top = h - rise, sh = Math.min(top * 0.52, u * 0.62);
+  const wall = S.era === 'new' ? S.solid : S.wall, hue = rgb([S.P.accent[1], S.P.green[1], S.P.primary[0], S.P.accent[0], S.P.pop[1]][Math.floor(S.rng() * 5)]);
+  // the lot with its corner cut, k further out all round, and the walls round it that can be seen
+  const plan = k => [[-x1 - k, z1 + k], [x1 - c + k * 0.4, z1 + k], [x1 + k, z1 - c + k * 0.4], [x1 + k, -z1 - k], [-x1 - k, -z1 - k]], mid = [0, h * 0.4, 0];
+  const band = (k, y0, y1, part, col) => { const P = plan(k); for (let i = 0; i < 5; i++) { const [a, b] = P[i], [q, r] = P[(i + 1) % 5]; M.quad([a, y0, b], [q, y0, r], [q, y1, r], [a, y1, b], part, col, mid); } };
+  const lid = (k, y, part, col) => { const P = plan(k); for (let i = 1; i < 4; i++) M.tri([P[0][0], y, P[0][1]], [P[i][0], y, P[i][1]], [P[i + 1][0], y, P[i + 1][1]], part, col, mid); };
+  M.swap = turned;
+  at(M, -out / 2, -out / 2, () => {
+    band(0, 0, sh, POD, S.dark);
+    band(0, sh, top, WALL, wall);
+    band(e * 0.7, sh * 0.86, sh, ACC, hue); // the signboard, round all of it
+    // the shop windows, and the awnings over them
+    const y0 = sh * 0.16, y1 = sh * 0.84, xa = -x1 + e, xb = x1 - c - e, za = -z1 + e, zb = z1 - c - e, f = e * 0.4, a0 = sh * 0.6, a1 = sh * 0.88, glass = S.pick('glass', 3);
+    M.quad([xa, y0, z1 + f], [xb, y0, z1 + f], [xb, y1, z1 + f], [xa, y1, z1 + f], WIN, glass);
+    M.quad([x1 + f, y0, zb], [x1 + f, y0, za], [x1 + f, y1, za], [x1 + f, y1, zb], WIN, glass);
+    M.boxH(xa, xb, z1 + f, z1 + out, a0, [a1, a1, a0 + sh * 0.07, a0 + sh * 0.07], [AWN, hue], [AWN, hue], ['nx', 'nz']);
+    M.boxH(x1 + f, x1 + out, za, zb, a0, [a1, a0 + sh * 0.07, a1, a0 + sh * 0.07], [AWN, hue], [AWN, hue], ['nx', 'nz']);
+    // the door across the corner, and the sign over it
+    const door = (t0, t1, lo, hi, k, part, col) => { const p = t => [x1 - c * (1 - t) + k, z1 - c * t + k], [ax, az] = p(t0), [bx, bz] = p(t1); M.quad([ax, lo, az], [bx, lo, bz], [bx, hi, bz], [ax, hi, az], part, col, mid); };
+    door(0.24, 0.76, 0, sh * 0.72, f, WIN, rgb(S.P.accent[0]));
+    door(0.14, 0.86, sh * 1.04, sh * 1.04 + (top - sh) * 0.62, f, ACC, S.trim);
+    door(0.24, 0.76, sh * 1.04 + (top - sh) * 0.1, sh * 1.04 + (top - sh) * 0.52, f * 2, ACC, hue);
+    // the rooms above
+    const g = { x0: -x1, x1, z0: -z1, z1, u }, lo = sh + (top - sh) * 0.28, hi = sh + (top - sh) * 0.8;
+    for (const [F, from, to] of [[0, -x1, x1 - c], [1, -z1, z1 - c]]) { const n = clamp(Math.round((to - from) / (u * 0.4)), 1, 6), p = (to - from) / n; for (let i = 0; i < n; i++) put(M, g, F, from + p * (i + 0.28), from + p * (i + 0.72), lo, hi, f, GLASS, S.win); }
+    // what's out in front: crates, or a table
+    if (S.rng() < 0.6) for (const [k, col] of [[0.2, S.P.green[0]], [0.34, S.P.accent[0]]]) M.box(xa + (xb - xa) * k - u * 0.05, xa + (xb - xa) * k + u * 0.05, 0, sh * 0.2, z1 + f, z1 + out * 0.8, [TRIM, S.pick('wood', 0)], [TRIM, rgb(col)], ['nx', 'nz']);
+    if (rt === 'flat') { band(e, top - e * 1.5, top, TRIM, S.trim); lid(e, top, TRIM, S.trim); lid(-e * 1.2, top + e * 0.1, ROOF, S.flat); M.box(-x1 * 0.5, -x1 * 0.5 + u * 0.2, top, top + u * 0.14, -z1 * 0.4, -z1 * 0.4 + u * 0.2, [TRIM, S.metal], [TRIM, S.alu], ['nx', 'nz']); return; }
+    // the roof turns the corner with the walls; a mansard is cut off flat
+    const P = plan(e * 1.6).map(([x, z]) => [x, top, z]), cut = rt === 'mansard' ? 0.62 : 1, rx = x1 - z1 * cut, rz = z1 * (1 - cut), up = top + rise, slope = rt === 'mansard' ? S.slate : S.pitch;
+    const [r0, r1, r2, r3] = [[-rx, up, rz], [rx, up, rz], [rx, up, -rz], [-rx, up, -rz]];
+    lid(e * 1.6, top, TRIM, S.trim);
+    M.quad(P[0], P[1], r1, r0, ROOF, slope, mid); M.tri(P[1], P[2], r1, ROOF, slope, mid); M.quad(P[2], P[3], r2, r1, ROOF, slope, mid);
+    M.quad(P[3], P[4], r3, r2, ROOF, slope, mid); M.quad(P[4], P[0], r0, r3, ROOF, slope, mid);
+    if (cut < 1) M.quad(r0, r1, r2, r3, ROOF, S.flat, mid);
+  });
+  M.swap = false;
+  return null;
+}
+
+// a stylesheet is a painter's studio: most of its front is one leaning window for the light, and the
+// colours have been tried out on its walls, more of them the longer the file (spec.hues)
+function buildStudio(M, S) {
+  const turned = S.d > S.w, w = turned ? S.d : S.w, d = turned ? S.w : S.d, h = S.h, u = Math.min(w, d), e = u * 0.04, n = clamp(S.spec.hues || 4, 2, 6);
+  const x1 = w / 2, z1 = d / 2, front = h * 0.42, back = h * 0.74, zr = -d * 0.08, wall = S.era === 'old' ? S.wall : S.white;
+  const yAt = z => z > zr ? h + (front - h) * (z - zr) / (z1 - zr) : h + (back - h) * (zr - z) / (zr + z1);
+  const from = Math.floor(S.rng() * 6), hues = [S.P.accent[1], S.P.accent[0], S.P.primary[0], S.P.pop[0], S.P.roof[3], S.P.pop[1]], hue = k => rgb(hues[(from + k) % 6]);
+  M.swap = turned;
+  M.box(-x1, x1, 0, front, -z1, z1, [WALL, wall], null, ['nx', 'nz', 'px', 'top']);
+  for (const s of [-1, 1]) { const at = [0, h * 0.3, 0], x = s * x1; M.quad([x, 0, -z1], [x, 0, zr], [x, h, zr], [x, back, -z1], WALL, wall, at); M.quad([x, 0, zr], [x, 0, z1], [x, front, z1], [x, h, zr], WALL, wall, at); }
+  M.quad([x1, 0, -z1], [-x1, 0, -z1], [-x1, back, -z1], [x1, back, -z1], WALL, wall);
+  // the window, in a frame, with ribs up it; and the roof down behind it
+  const lean = (xa, xb, a, b, k, part, col) => { const p = t => z1 + (zr - z1) * t; M.quad([xa, yAt(p(a)) + k, p(a) + k], [xb, yAt(p(a)) + k, p(a) + k], [xb, yAt(p(b)) + k, p(b) + k], [xa, yAt(p(b)) + k, p(b) + k], part, col); };
+  lean(-x1, x1, 0, 1, 0, TRIM, S.trim);
+  lean(-x1 + e * 1.6, x1 - e * 1.6, 0.06, 0.92, e * 0.2, GLASS, S.pick('glass', 0));
+  const ribs = clamp(Math.round(w / u * 2), 2, 7);
+  for (let i = 1; i < ribs; i++) { const x = -x1 + w * i / ribs; lean(x - e * 0.4, x + e * 0.4, 0.06, 0.92, e * 0.35, TRIM, S.trim); }
+  M.quad([-x1, h, zr], [x1, h, zr], [x1, back, -z1], [-x1, back, -z1], ROOF, S.flat);
+  // the colours down the side, up to the roof wherever it is, and swatches of them along the front
+  for (let k = 0; k < n; k++) {
+    const z = i => z1 * 0.86 - d * 0.86 * i / n, a = z(k), b = z(k + 1), x = x1 + e * 0.3, y = v => yAt(v) - e * 1.2;
+    const side = (p, q) => M.quad([x, 0, p], [x, 0, q], [x, y(q), q], [x, y(p), p], ACC, hue(k));
+    if (a > zr && b < zr) { side(a, zr); side(zr, b); } else side(a, b);
+  }
+  const dw = u * 0.13, dx = -x1 + w * 0.16, sw = Math.min(u * 0.1, w * 0.66 / n / 1.5);
+  M.quad([dx - dw, 0, z1 + e * 0.4], [dx + dw, 0, z1 + e * 0.4], [dx + dw, front * 0.78, z1 + e * 0.4], [dx - dw, front * 0.78, z1 + e * 0.4], TRIM, hue(1));
+  for (let k = 0; k < n; k++) { const x = -x1 + w * 0.34 + (k + 0.5) * w * 0.6 / n; M.quad([x - sw, front * 0.3, z1 + e * 0.4], [x + sw, front * 0.3, z1 + e * 0.4], [x + sw, front * 0.74, z1 + e * 0.4], [x - sw, front * 0.74, z1 + e * 0.4], ACC, hue(k)); }
+  M.swap = false;
+  return null;
+}
+
 function buildHouse(M, S) {
   const { use, row } = S.spec;
+  if (use === 'corner') return cornerShop(M, S);
   if (!FOR[use]) return oneHouse(M, S, S.w, S.d, S.h);
   // (its front is the longer side, whichever of the two that can be seen it is)
   const turned = S.d > S.w, w = turned ? S.d : S.w, d = turned ? S.w : S.d;
@@ -1243,6 +1324,24 @@ function buildShed(M, S) {
   return T;
 }
 
+// steam or smoke from a mouth r wide: it comes out as a column, then rolls and spreads, the wind taking
+// it off to the right. Its underside is in the shade: hues go from there to the top, and k is how round it is
+function plume(M, S, x, z, y, r, n, k, hues = [S.P.concrete[0], S.P.accent[2]]) {
+  const [low, high] = hues.map(rgb);
+  const puff = (px, py, pz, q) => {
+    const rot = S.rng() * 6.28, ring = (h, w) => [py + q * h, q * w, q * w];
+    M.loft(px, pz, [ring(-0.5, 0.84), ring(-0.08, 1)], k, [ACC, low], { rot });
+    M.loft(px, pz, [ring(-0.08, 1), ring(0.4, 0.9), ring(0.74, 0.6)], k, [ACC, high], { rot });
+    M.loft(px, pz, [ring(0.74, 0.6), ring(0.9, 0.2)], k, [ACC, high], { rot, cap: [ACC, high] });
+  };
+  M.loft(x, z, [[y - r * 0.1, r * 0.92, r * 0.92], [y + r * 0.8, r * 0.86, r * 0.86]], k, [ACC, high]);
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1), q = r * (0.95 + 0.6 * Math.sin(Math.PI * t) - 0.1 * t), up = y + r * (0.8 + 3 * t), px = x + r * 2.1 * t * t, pz = z - r * 0.9 * t * t;
+    puff(px, up, pz, q);
+    if (i && i < n - 1) puff(px + q * (i % 2 ? 0.75 : -0.6), up + q * 0.1, pz + q * (i % 2 ? 0.2 : 0.45), q * 0.66); // (a smaller one rolling off its side)
+  }
+}
+
 // the industrial town's works: a saw-tooth shed with a tall brick chimney, a white band near its top;
 // a works running hot (edited a lot lately) has smoke coming off it
 function buildFactory(M, S) {
@@ -1256,12 +1355,7 @@ function buildFactory(M, S) {
   M.loft(x, z, [[H * 0.9, r * 0.94, r * 0.94], [H * 0.96, r * 0.92, r * 0.92]], 8, [TRIM, brick]);
   M.loft(x, z, [[H * 0.96, r * 1.05, r * 1.05], [H, r * 1.05, r * 1.05]], 8, [TRIM, S.dark], { cap: [TRIM, S.dark] });
   if (S.props.smoke) {
-    let py = H + r * 0.6;
-    for (const [k, dx] of [[2.2, 0], [2.6, 0.9], [2, 1.9]]) {
-      const pr = r * k;
-      M.loft(x + dx * r, z - dx * r * 0.5, [[py, pr * 0.8, pr * 0.8], [py + pr * 0.55, pr, pr], [py + pr * 1.1, pr * 0.6, pr * 0.6]], 6, [ACC, rgb(S.P.concrete[0])], { cap: [ACC, rgb(S.P.concrete[0])] });
-      py += pr * 0.8;
-    }
+    plume(M, S, x, z, H, r * 1.1, 4, 6, [S.P.concrete[2], S.P.concrete[1]]);
   }
   return T;
 }
@@ -1277,12 +1371,7 @@ function buildCooling(M, S) {
   for (const [cx, cz, R, Ht] of [[-w * 0.17, -d * 0.12, R0, Math.min(h, R0 * 2.7)], [w * 0.27, d * 0.25, R0 * 0.72, Math.min(h, R0 * 2.7) * 0.78]]) {
     M.loft(cx, cz, prof.map(([f, k]) => [Ht * f, R * k, R * k]), 12, [TRIM, conc], { cap: [TRIM, S.dark] });
     M.loft(cx, cz, [[Ht, R * 0.8, R * 0.8], [Ht + R * 0.06, R * 0.84, R * 0.84]], 12, [TRIM, S.steel]);
-    let py = Ht + R * 0.1;
-    for (const [k, dx] of [[0.62, 0], [0.54, 0.2], [0.4, 0.34]]) {
-      const pr = R * k;
-      M.loft(cx + dx * R, cz - dx * R * 0.4, [[py, pr * 0.8, pr * 0.8], [py + pr * 0.55, pr, pr], [py + pr * 1.1, pr * 0.6, pr * 0.6]], 8, [ACC, white], { cap: [ACC, white] });
-      py += pr * 0.85;
-    }
+    plume(M, S, cx, cz, Ht, R * 0.72, 5, 10);
   }
   return null;
 }
@@ -1525,13 +1614,7 @@ function buildPlant(M, S) {
       const Ht = h * (t ? 0.62 : 0.76);
       M.loft(cx, cz, prof.map(([f, k]) => [Ht * f, R * k, R * k]), 10, [TRIM, concC], { cap: [TRIM, S.dark] });
       M.loft(cx, cz, [[Ht, R * 0.8, R * 0.8], [Ht + R * 0.06, R * 0.84, R * 0.84]], 10, [TRIM, S.steel]);
-      // steam: three stacked puffs reading as one plume
-      let py = Ht + R * 0.1;
-      for (const [k, dx] of [[0.6, 0], [0.52, 0.18], [0.38, 0.3]]) {
-        const pr = R * k;
-        M.loft(cx + dx * R, cz - dx * R * 0.4, [[py, pr * 0.8, pr * 0.8], [py + pr * 0.55, pr, pr], [py + pr * 1.1, pr * 0.6, pr * 0.6]], 6, [ACC, white], { cap: [ACC, white] });
-        py += pr * 0.85;
-      }
+      plume(M, S, cx, cz, Ht, R * 0.72, 4, 7);
     }
     // boiler house beside the tower
     M.box(w / 2 - R * 2.1, w / 2 - R * 0.1, 0, bh * 0.55, d * 0.1 - R * 0.35, d * 0.1 + R * 0.9, [WALL, S.solid], [ROOF, S.flat]);
@@ -1901,52 +1984,89 @@ function buildRuin(M, S) {
   return null;
 }
 
-// brand-new file: foundation, half-built frame, scaffolding, tower crane, materials.
+// brand-new file, a building site: how far along it is goes by how much of the file there is so far
+// (spec.stage). 0: a pit, dug, with the footings in; 1: a frame going up behind scaffolding; 2: the top
+// floor on and the walls closing up from the ground. Left- and right-handed ones, or a street of new
+// files is one site over and over.
 function buildSite(M, S) {
-  const { w, d, h, u } = S, rng = S.rng, sh = Math.max(u * 0.03, 0.04);
-  const conc = rgb(S.P.concrete[0]), conc2 = rgb(S.P.concrete[1]), wood = rgb(S.P.wood[0]);
-  M.box(-w / 2, w / 2, 0, sh, -d / 2, d / 2, [POD, rgb(S.P.concrete[2])], [POD, conc2]);
-  const bw = w * 0.6, bd = d * 0.54, bx = -w * 0.14, bz = -d * 0.16, fh = h / 3.5, c = Math.max(u * 0.045, 0.05);
-  const x0 = bx - bw / 2, x1 = bx + bw / 2, z0 = bz - bd / 2, z1 = bz + bd / 2;
-  const colH = [[3.4, 3.4, 2.5], [3.4, 2.6, 2.0]]; // front row, back row (floors reached)
-  for (let r = 0; r < 2; r++) for (let i = 0; i < 3; i++) {
-    const x = x0 + c / 2 + (bw - c) * i / 2, z = r ? z0 + c / 2 : z1 - c / 2, top = sh + fh * colH[r][i];
-    M.box(x - c / 2, x + c / 2, sh, top, z - c / 2, z + c / 2, [TRIM, conc], [TRIM, conc], ['nx', 'nz']);
-    if (colH[r][i] < 3) M.strut([x, top, z], [x + c * 0.2, top + fh * 0.3, z], c * 0.14, TRIM, rgb(S.P.corten[1])); // rebar
-  }
-  M.box(x0, x1, sh + fh - c, sh + fh, z0, z1, [TRIM, conc], [TRIM, conc]);                 // first slab
-  M.box(x0, x1, sh + fh * 2 - c, sh + fh * 2, z0, z0 + bd * 0.7, [TRIM, conc], [TRIM, conc]); // second slab, unfinished
-  const bk = rgb(S.P.brick[0]);
-  M.box(x0 + c, x1 - c, sh, sh + fh * 0.5, z1 - c * 0.8, z1, [WALL, bk], [TRIM, conc2], ['nx', 'nz']); // half-height brick wall
-  // scaffolding on the front face
-  const sg = z1 + c * 1.4, st = c * 0.4, alu = S.alu, ps = [x0, x0 + bw * 0.5, x1];
-  for (const x of ps) M.box(x - st / 2, x + st / 2, sh, sh + fh * 2.7, sg - st / 2, sg + st / 2, [TRIM, alu], null, ['nx', 'nz']);
-  for (const k of [1, 2]) {
-    const y = sh + fh * k * 0.95;
-    M.box(x0, x1, y - st, y, sg - c * 0.9, sg + c * 0.6, [TRIM, wood], [TRIM, wood], ['nx', 'nz']);
-  }
-  M.strut([x0, sh, sg], [x0 + bw * 0.5, sh + fh * 1.9, sg], st * 0.7, TRIM, alu);
-  const sy = sh + fh * 1.95, nt = rgb(S.P.green[1]);
-  M.quad([x0, sy, sg + c * 0.7], [x1, sy, sg + c * 0.7], [x1, sy + fh * 0.7, sg + c * 0.7], [x0, sy + fh * 0.7, sg + c * 0.7], WALL, nt);
-  // tower crane, back right
-  const kx = x1 + u * 0.1, kz = bz - bd * 0.2, t = Math.max(u * 0.035, 0.05), Hm = h * 0.98, Lj = u * 0.7;
-  M.box(kx - t * 1.4, kx + t * 1.4, sh, sh + t, kz - t * 1.4, kz + t * 1.4, [POD, conc2], [TRIM, conc]);
-  M.strut([kx, sh + t, kz], [kx, Hm * 0.93, kz], t, ACC, rgb(S.P.accent[0]));
-  M.strut([kx - Lj * 0.3, Hm * 0.93, kz], [kx + Lj, Hm * 0.93, kz], t * 0.7, ACC, rgb(S.P.accent[0]), true);
-  M.box(kx - Lj * 0.3 - t, kx - Lj * 0.3 + t, Hm * 0.93 - t * 1.5, Hm * 0.93 - t * 0.2, kz - t, kz + t, [TRIM, conc2], [TRIM, conc]);
-  M.strut([kx, Hm * 0.93, kz], [kx, Hm, kz], t * 0.6, ACC, rgb(S.P.accent[0]));
-  M.strut([kx + Lj * 0.7, Hm * 0.93, kz], [kx + Lj * 0.7, Hm * 0.55, kz], t * 0.15, TRIM, S.steel);
-  M.box(kx + Lj * 0.7 - t * 0.6, kx + Lj * 0.7 + t * 0.6, Hm * 0.55 - t, Hm * 0.55, kz - t * 0.6, kz + t * 0.6, [ACC, rgb(S.P.accent[1])], [ACC, rgb(S.P.accent[1])]);
-  // yard: brick pallets, sand, pipes, cabin, cones
-  const yx = w * 0.18, yz = d * 0.3;
-  M.box(yx - u * 0.12, yx + u * 0.05, sh, sh + u * 0.07, yz - u * 0.05, yz + u * 0.05, [WALL, bk], [TRIM, S.pick('wood')], ['nx', 'nz']);
-  M.box(yx - u * 0.05, yx + u * 0.12, sh, sh + u * 0.05, yz + u * 0.07, yz + u * 0.15, [WALL, bk], [TRIM, S.pick('wood')], ['nx', 'nz']);
-  M.taper(-w * 0.35, d * 0.34, u * 0.26, u * 0.2, u * 0.05, u * 0.04, sh, sh + u * 0.13, [WALL, rgb(S.P.ground[0])]);
-  M.box(w * 0.3, w * 0.46, sh, sh + u * 0.1, -d * 0.4, -d * 0.4 + u * 0.14, [WALL, rgb(S.P.accent[0])], [ROOF, rgb(S.P.accent[0])], ['nx', 'nz']);
-  M.box(w * 0.3 - 0.01, w * 0.46, sh, sh + u * 0.04, d * 0.05, d * 0.05 + u * 0.05, [WALL, S.steel], [TRIM, S.alu], ['nx', 'nz']);
-  const cone = rgb(S.P.corten[0]);
-  for (let k = 0; k < 3; k++) M.loft(-w * 0.1 + k * u * 0.14, d * 0.44, [[sh, u * 0.025, u * 0.025], [sh + u * 0.06, 0, 0]], 3, [ACC, cone]);
+  const turned = S.rng() < 0.5, w = turned ? S.d : S.w, d = turned ? S.w : S.d, { h, u } = S, rng = S.rng, stage = S.spec.stage ?? 1;
+  let sh = Math.max(u * 0.03, 0.04); // (how high the ground is)
+  const conc = rgb(S.P.concrete[0]), conc2 = rgb(S.P.concrete[1]), wood = rgb(S.P.wood[0]), bk = rgb(S.P.brick[0]), alu = S.alu, no = ['nx', 'nz'], pick = l => rgb(l[Math.floor(rng() * l.length)]);
+  const yellow = rgb(S.P.accent[0]), paint = pick([S.P.accent[0], S.P.accent[0], S.P.accent[1], S.P.accent[2]]), net = pick([S.P.green[1], S.P.primary[0], S.P.corten[0]]);
+  const bw = w * 0.6, bd = d * 0.54, bx = -w * 0.14, bz = -d * 0.16, x0 = bx - bw / 2, x1 = bx + bw / 2, z0 = bz - bd / 2, z1 = bz + bd / 2, c = Math.max(u * 0.045, 0.05);
+  M.swap = turned;
+  if (stage === 0) sitePit(); else siteFrame();
+  // the yard: sand, bricks and pipes, some here and some there; a cabin; cones along the front
+  const yard = [
+    x => M.taper(x, d * 0.32, u * 0.26, u * 0.2, u * 0.05, u * 0.04, sh, sh + u * 0.13, [WALL, rgb(S.P.ground[0])]),
+    x => { M.box(x - u * 0.12, x + u * 0.05, sh, sh + u * 0.07, d * 0.28 - u * 0.05, d * 0.28 + u * 0.05, [WALL, bk], [TRIM, wood], no); M.box(x - u * 0.05, x + u * 0.12, sh, sh + u * 0.05, d * 0.28 + u * 0.07, d * 0.28 + u * 0.15, [WALL, bk], [TRIM, wood], no); },
+    x => { for (let k = 0; k < 3; k++) M.box(x - u * 0.13, x + u * 0.13, sh, sh + u * (k === 1 ? 0.09 : 0.05), d * 0.3 + (k - 1) * u * 0.06 - u * 0.025, d * 0.3 + (k - 1) * u * 0.06 + u * 0.025, [TRIM, S.steel], [TRIM, alu], no); },
+    x => M.box(x - u * 0.13, x + u * 0.13, sh, sh + u * 0.05, d * 0.3 - u * 0.07, d * 0.3 + u * 0.07, [TRIM, wood], [TRIM, wood], no),
+  ], from = Math.floor(rng() * 4);
+  for (let k = 0; k < 3; k++) yard[(from + k) % 4](w * (-0.33 + k * 0.29));
+  const cab = pick([S.P.accent[0], S.P.primary[0], S.P.accent[2]]);
+  M.box(w * 0.3, w * 0.46, sh, sh + u * 0.1, -d * 0.4, -d * 0.4 + u * 0.14, [WALL, cab], [ROOF, cab], no);
+  for (let k = 0; k < 3; k++) M.loft(-w * 0.1 + k * u * 0.14, d * 0.44, [[sh, u * 0.025, u * 0.025], [sh + u * 0.06, 0, 0]], 3, [ACC, rgb(S.P.corten[0])]);
+  M.swap = false;
+  if (S.mast && turned) S.mast.reverse();
   return null;
+
+  function sitePit() {
+    const earth = rgb(S.P.ground[0]), deep = rgb(S.P.corten[1]), t = u * 0.13, side = [WALL, deep], top = [POD, earth];
+    // (nothing can go below the ground, so the ground round the pit is up a little, and its floor isn't)
+    sh = t;
+    M.box(-w / 2, w / 2, 0, t, z1, d / 2, side, top, no); M.box(x1, w / 2, 0, t, -d / 2, z1, side, top, ['nx', 'nz', 'pz']);
+    M.box(-w / 2, x0, 0, t, -d / 2, z1, side, top, ['nx', 'nz', 'pz']); M.box(x0, x1, 0, t, -d / 2, z0, side, top, ['nx', 'nz', 'px']);
+    M.quad([x0, t * 0.08, z1], [x1, t * 0.08, z1], [x1, t * 0.08, z0], [x0, t * 0.08, z0], POD, deep);
+    for (let i = 0; i < 3; i++) for (let k = 0; k < 2; k++) { // footings, with the ends of the steel in them
+      const x = x0 + bw * (i + 0.5) / 3, z = z0 + bd * (k + 0.5) / 2;
+      M.box(x - c * 1.5, x + c * 1.5, 0, t * 0.45, z - c * 1.5, z + c * 1.5, [TRIM, conc], [TRIM, conc], no);
+      M.strut([x, t * 0.45, z], [x, t * 1.7, z], c * 0.3, TRIM, rgb(S.P.corten[0]));
+    }
+    // a digger on the edge, its arm down in the pit
+    const kx = x1 + u * 0.1, kz = bz + bd * 0.1, q = u * 0.07;
+    for (const s of [-1, 1]) M.box(kx - q * 1.3, kx + q * 1.3, t, t + q * 0.5, kz + s * q * 0.8 - q * 0.3, kz + s * q * 0.8 + q * 0.3, [TRIM, S.dark], [TRIM, S.dark], no);
+    M.box(kx - q * 0.9, kx + q * 1.3, t + q * 0.5, t + q * 1.5, kz - q, kz + q, [ACC, yellow], [ACC, yellow], no);
+    M.box(kx - q * 0.9, kx + q * 0.2, t + q * 1.5, t + q * 2.5, kz, kz + q, [GLASS, S.pick('glass', 2)], [ACC, yellow], no);
+    M.strut([kx - q * 0.8, t + q * 1.3, kz - q * 0.4], [kx - q * 3, t + q * 3.4, kz - q * 0.4], q * 0.5, ACC, yellow);
+    M.strut([kx - q * 3, t + q * 3.4, kz - q * 0.4], [kx - q * 4.4, t * 0.8, kz - q * 0.4], q * 0.4, ACC, yellow);
+    M.box(kx - q * 4.9, kx - q * 4, t * 0.3, t * 0.9, kz - q * 0.9, kz + q * 0.1, [TRIM, S.dark], [TRIM, S.dark], no);
+  }
+
+  function siteFrame() {
+    const topped = stage > 1, fh = h / 3.5, colH = topped ? [[3, 3, 3], [3, 3, 3]] : [[3.4, 3.4, 2.5], [3.4, 2.6, 2.0]]; // front row, back row (floors reached)
+    M.box(-w / 2, w / 2, 0, sh, -d / 2, d / 2, [POD, rgb(S.P.concrete[2])], [POD, conc2]);
+    for (let r = 0; r < 2; r++) for (let i = 0; i < 3; i++) {
+      const x = x0 + c / 2 + (bw - c) * i / 2, z = r ? z0 + c / 2 : z1 - c / 2, top = sh + fh * colH[r][i];
+      M.box(x - c / 2, x + c / 2, sh, top, z - c / 2, z + c / 2, [TRIM, conc], [TRIM, conc], no);
+      if (topped || colH[r][i] < 3) M.strut([x, top, z], [x + c * 0.2, top + fh * 0.3, z], c * 0.14, TRIM, rgb(S.P.corten[1])); // rebar
+    }
+    M.box(x0, x1, sh + fh - c, sh + fh, z0, z1, [TRIM, conc], [TRIM, conc]);
+    M.box(x0, x1, sh + fh * 2 - c, sh + fh * 2, z0, topped ? z1 : z0 + bd * 0.7, [TRIM, conc], [TRIM, conc]); // (unfinished)
+    if (topped) { // the walls, up to the second floor and round half the third, with holes for the windows
+      const e = c * 0.25, up = sh + fh * 2, xm = x0 + bw * 0.5, g = { x0, x1: x1 + e, z0, z1: z1 + e, u };
+      M.box(x0, x1, up + fh - c, up + fh, z0, z1, [TRIM, conc], [TRIM, conc]);
+      M.box(x0, x1 + e, sh, up - c, z0, z1 + e, [WALL, S.wall], null, ['nx', 'nz', 'top']);
+      M.box(xm, x1 + e, up, up + fh - c, z0 + bd * 0.4, z1 + e, [WALL, S.wall], null, ['nx', 'nz', 'top']);
+      for (let j = 0; j < 2; j++) for (const [f, from, span, n] of [[0, x0, bw, 4], [1, z0, bd, 3]]) for (let i = 0; i < n; i++) put(M, g, f, from + span * (i + 0.28) / n, from + span * (i + 0.72) / n, sh + fh * (j + 0.28), sh + fh * (j + 0.74), e * 0.3, TRIM, (i + j) % 3 ? S.dark : S.pick('glass', 2));
+    } else M.box(x0 + c, x1 - c, sh, sh + fh * 0.5, z1 - c * 0.8, z1, [WALL, bk], [TRIM, conc2], no); // half-height brick wall
+    // scaffolding on the front face, all of it or the half that's still being closed up
+    const sg = z1 + c * 1.4, st = c * 0.4, xs = topped ? x0 + bw * 0.5 : x1, sy = sh + fh * 1.95;
+    for (const x of [x0, (x0 + xs) / 2, xs]) M.box(x - st / 2, x + st / 2, sh, sh + fh * (topped ? 3.1 : 2.7), sg - st / 2, sg + st / 2, [TRIM, alu], null, no);
+    for (const k of topped ? [1, 2, 3] : [1, 2]) M.box(x0, xs, sh + fh * k * 0.95 - st, sh + fh * k * 0.95, sg - c * 0.9, sg + c * 0.6, [TRIM, wood], [TRIM, wood], no);
+    M.strut([x0, sh, sg], [x0 + (xs - x0) * 0.5, sh + fh * 1.9, sg], st * 0.7, TRIM, alu);
+    M.quad([x0, sy, sg + c * 0.7], [xs, sy, sg + c * 0.7], [xs, sy + fh * 0.7, sg + c * 0.7], [x0, sy + fh * 0.7, sg + c * 0.7], WALL, net);
+    // tower crane, back right
+    const kx = x1 + u * 0.1, kz = bz - bd * 0.2, t = Math.max(u * 0.035, 0.05), Hm = Math.max(h * (topped ? 1.15 : 0.98), u * 0.95), Lj = u * 0.7, hook = 0.45 + rng() * 0.4, drop = Hm * (topped ? 0.8 : 0.55); // (on a low one it still stands over the site, or it's a plank)
+    M.box(kx - t * 1.4, kx + t * 1.4, sh, sh + t, kz - t * 1.4, kz + t * 1.4, [POD, conc2], [TRIM, conc]);
+    M.strut([kx, sh + t, kz], [kx, Hm * 0.93, kz], t, ACC, paint);
+    M.strut([kx - Lj * 0.3, Hm * 0.93, kz], [kx + Lj, Hm * 0.93, kz], t * 0.7, ACC, paint, true);
+    M.box(kx - Lj * 0.3 - t, kx - Lj * 0.3 + t, Hm * 0.93 - t * 1.5, Hm * 0.93 - t * 0.2, kz - t, kz + t, [TRIM, conc2], [TRIM, conc]);
+    M.strut([kx, Hm * 0.93, kz], [kx, Hm, kz], t * 0.6, ACC, paint);
+    M.strut([kx + Lj * hook, Hm * 0.93, kz], [kx + Lj * hook, drop, kz], t * 0.15, TRIM, S.steel);
+    M.box(kx + Lj * hook - t * 0.6, kx + Lj * hook + t * 0.6, drop - t, drop, kz - t * 0.6, kz + t * 0.6, [ACC, rgb(S.P.accent[1])], [ACC, rgb(S.P.accent[1])]);
+    S.mast = [kx, kz]; S.mastTop = Hm;
+  }
 }
 
 // giant file: layered, cantilevered megastructure covered in greebles.
@@ -2439,8 +2559,9 @@ function lightSite(M, S) {
     M.strut([w * x, 0, d * z], [w * x, h * 0.62, d * z], u * 0.03, TRIM, S.dark);
     M.box(w * x - l * 1.6, w * x + l * 1.6, h * 0.62, h * 0.62 + l * 2, d * z - l * 1.6, d * z + l * 1.6, [LAMP, S.white], [LAMP, S.white]);
   }
-  const x = w * 0.16 + u * 0.1, z = -d * 0.16 - d * 0.108; // (over the crane's mast: see buildSite)
-  M.box(x - l, x + l, h * 0.98, h * 0.98 + l * 2, z - l, z + l, [BEACON, red], [BEACON, red]);
+  if (!S.mast) return; // (no crane over a pit)
+  const [x, z] = S.mast, y = S.mastTop;
+  M.box(x - l, x + l, y, y + l * 2, z - l, z + l, [BEACON, red], [BEACON, red]);
 }
 
 // a cottage in the fishing village: whitewashed, under a dark tiled roof with its ridge turned up at the
@@ -2603,7 +2724,7 @@ export function shipGeometry({ len, beam, seed = 1 }) {
   return M.geometry();
 }
 
-const BUILDERS = { slab: buildSlab, tower: buildTower, setback: buildSetback, podium: buildPodium, house: buildHouse, shed: buildShed, plant: buildPlant, hall: buildHall, frame: buildFrame,
+const BUILDERS = { slab: buildSlab, tower: buildTower, setback: buildSetback, podium: buildPodium, house: buildHouse, studio: buildStudio, shed: buildShed, plant: buildPlant, hall: buildHall, frame: buildFrame,
   cityhall: buildCityhall, courthouse: buildCourthouse, clocktower: buildClocktower, port: buildPort, airport: buildAirport, ruin: buildRuin, site: buildSite, mega: buildMega,
   containers: buildContainers, tanks: buildTanks, warehouse: buildWarehouse, lighthouse: buildLighthouse,
   college: buildCollege, chapel: buildChapel, library: buildLibrary,
@@ -2622,6 +2743,7 @@ const DEFAULT_ROOF = {
   setback: { old: 'spire', mid: 'spire', new: 'flat' },
   podium:  { old: 'hip', mid: 'flat', new: 'flat' },
   house:   { old: 'gable', mid: 'gable', new: 'flat' },
+  studio:  { old: 'flat', mid: 'flat', new: 'flat' },
   shed:    { old: 'flat', mid: 'flat', new: 'flat' },
   plant:   { old: 'flat', mid: 'flat', new: 'flat' },
   hall:    { old: 'dome', mid: 'flat', new: 'flat' },
