@@ -19,6 +19,7 @@ register('data:text/javascript,' + encodeURIComponent(`
 const { buildingGeometry, footbridgeGeometry, FORMS, STYLES, ERAS, PARTS } = await import('../web/buildings.js');
 const { buildingSpecs } = await import('../web/architecture.js');
 const { planFootbridges } = await import('../web/footbridges.js');
+const { OWNERS } = await import('../web/people.js');
 
 const wrong = new Set();
 let built = 0;
@@ -97,6 +98,20 @@ for (const style of STYLES) for (const era of ERAS) for (const form of ['slab', 
   if (reach[1] > 1.1) wrong.add(`${who}: its fire escape goes ${reach[1].toFixed(2)} of the way up`);
   if (reach[0] > reach[1] || (h >= 12 && reach[0] >= reach[1])) wrong.add(`${who}: a longer function's fire escape is no higher (${reach.map(r => r.toFixed(2))})`);
 }
+// a building somebody else has taken over: a sign up the corner and the ground floor painted, in each new
+// owner's own colour, on its lot but for the sign, and no higher than it was
+for (const style of STYLES) for (const era of ERAS) for (const form of ['slab', 'tower', 'setback', 'podium', 'mega', 'factory', 'hotel', 'pilotis', 'supertall']) for (const [w, d, h] of [[6, 5, 12], [4, 9, 20], [12, 4, 6], [5, 5, 3]]) {
+  const plain = { form, style, era, seed: 9, cu: 0.6, w, d, h, ...(['slab', 'tower', 'setback', 'podium'].includes(form) && { shops: 2 }) }, was = look(plain), who = `a ${style} ${form}, ${era}, ${w}×${d}×${h}`;
+  const done = Array.from({ length: OWNERS }, (_, owner) => look({ ...plain, owner, escape: ['pilotis', 'supertall'].includes(form) ? undefined : 0.5 }));
+  for (const a of done) {
+    if (!a.whole || a.low < -1e-3) wrong.add(`${who}: not whole under a new owner`);
+    if (a.out > was.out + 0.2) wrong.add(`${who}: a new owner's sign is ${(a.out * 100).toFixed(0)}% over its lot`);
+    if (a.top > Math.max(1.15, was.top + 0.01)) wrong.add(`${who}: a new owner's sign goes ${a.top.toFixed(2)} of the way up`);
+  }
+  const only = look({ ...plain, owner: 0 }).tris - was.tris;
+  if (!(only > 0 && only < 60)) wrong.add(`${who}: ${only} triangles of new owner`);
+  if (new Set(done.map(a => a.c.join())).size < OWNERS) wrong.add(`${who}: two owners have one colour`);
+}
 // a building site at each stage, in every shape of lot
 for (const stage of [0, 1, 2]) for (const [w, d] of LOTS) for (let seed = 1; seed <= 12; seed++) for (const works of [false, true]) {
   const a = look({ form: 'site', stage, style: 'ts', seed, w, d, h: 5, props: { works } }), who = `a building site, stage ${stage}, ${w}×${d}`;
@@ -139,6 +154,13 @@ for (const [lang, style] of Object.entries(LANGS)) {
   const files = [file('hub', 0), file('short', 149), file('long', 150), file('longer', 600), file('longest', 5000), file('test', 900, 'test')];
   const s = buildingSpecs({ files, B: files.map(() => ({ x: 0, y: 0, z: 0, w: 1, d: 1, h: 2 })), inDeg: [9, 0, 0, 0, 0, 0], hub: 0, unit: 1, kind: 'la', t01: () => 0 }).map(x => x.escape);
   if (s[0] || s[1] || s[5] || !(0 < s[2] && s[2] < s[3] && s[3] < s[4] && s[4] === 1)) wrong.add(`fire escapes: ${s}`);
+}
+// a new owner does up a block, not a house, and nothing that's been deleted
+{
+  const file = (p, r, gone) => ({ p, lang: 'ts', loc: 400, imp: [], churn: 1, born: 0, last: 0, gone, s: [], a: { r, x: 0, f: 1, c: 0 } });
+  const files = [file('hub', 'source'), file('src/a', 'source'), file('src/b', 'source'), file('test/a', 'test'), file('src/gone', 'source', 1)];
+  const s = buildingSpecs({ files, B: files.map(() => ({ x: 0, y: 0, z: 0, w: 1, d: 1, h: 2 })), inDeg: [9, 0, 0, 0, 0], hub: 0, unit: 1, kind: 'la', owners: [undefined, 2, undefined, 0, 1], t01: () => 0 }).map(x => x.owner);
+  if (s[1] !== 2 || s.some((o, i) => i !== 1 && o !== undefined)) wrong.add(`new owners: ${s}`);
 }
 // two files that import each other have a footbridge where nothing stands between them, from wall to wall
 {

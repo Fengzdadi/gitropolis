@@ -61,6 +61,20 @@ export function learn(data, logins) {
   }
   for (const f of faces) if (f && !f.u && logins[f.c]) f.u = logins[f.c];
 }
+// The buildings that have changed hands: whoever makes the most of a file's commits isn't who added it (one
+// person under two names hasn't taken over from themselves, and a bot never has). By file: which of the new
+// owners it is, 0 the one with the most such buildings, and OWNERS - 1 for everyone past the first few, who
+// share a colour; undefined where nobody has.
+export const OWNERS = 6;
+export function takenOver(data, files) {
+  const authors = data.authors || [], same = authors.map((_, k) => k);
+  for (const p of crowdOf(data)) for (const k of p.who) same[k] = p.who[0];
+  const by = files.map(f => f.b === undefined || f.m === undefined || same[f.m] === same[f.b] || /\[bot\]$/i.test(authors[f.m]) ? undefined : same[f.m]);
+  const has = new Map();
+  files.forEach((f, i) => { if (by[i] !== undefined && !f.gone) has.set(by[i], (has.get(by[i]) || 0) + 1); });
+  const rank = new Map([...has].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([k], n) => [k, Math.min(n, OWNERS - 1)]));
+  return by.map(k => k === undefined ? undefined : rank.get(k) ?? OWNERS - 1);
+}
 // how many of a sorted list are at or before v
 function upTo(list, v, of = x => x) {
   let lo = 0, hi = list.length;

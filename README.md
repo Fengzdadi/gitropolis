@@ -212,6 +212,8 @@ Some repos also get a condition on top of their plan. A repo with no recent comm
 | Rooftops | air conditioning for its functions, and a garden where nobody has changed the file for a year |
 | Fire escape | a function of 150 lines or more: the longer it is, the higher the stairs go |
 | Footbridge | two files that import each other, where they stand next door or across the street |
+| Painted ground floor, sign up the corner | somebody other than who added the file makes most of its commits now; each new owner has a colour |
+| The trees' season | the date on the timeline: blossom in spring, gold in autumn |
 | District colour | the directory; a neighbourhood is painted as one |
 | Signpost | a folder's name, planted in the middle of its district |
 | The tallest spire | the most-imported file |
