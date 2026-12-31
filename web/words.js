@@ -76,3 +76,11 @@ export const troubleZh = (status, en) => ({
   413: `这个仓库太大，这里扫不动${/\((\d+ MB)\)/.exec(en)?.[1].replace(/^/, '（').concat('）') ?? ''}。可以在本地仓库里运行 npx gitropolis`,
   429: '一下子开工的新城太多了，过一分钟再试', 503: '建筑队都在忙，过几分钟再试',
 })[status] ?? (/the scanner was restarted/.test(en) ? '扫描仓库的机器刚重启，过一分钟再试' : null) ?? `没能建成这座城：${(en || '').replace(/^couldn't build the city: /, '') || `服务器返回 ${status}`}`;
+// and what whoever asked can do about it (markup, all of it written here). One too big says so itself
+export const HELP = {
+  400: ['It should look like <b>owner/repo</b>.', '应该是 <b>owner/repo</b> 这样的格式。'],
+  404: ["Check the spelling. If it's private, run <code>npx gitropolis</code> in your own copy: the code never leaves your machine.", '检查一下拼写。如果是私有仓库，可以在本地仓库里运行 <code>npx gitropolis</code>，代码不会离开你的电脑。'],
+  413: ['', ''],
+  later: ['Press <b>Build</b> to try again.', '点<b>建城</b>再试一次。'],
+};
+export const helpWith = status => tr(...(HELP[status] ?? HELP.later));

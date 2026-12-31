@@ -3,3 +3,7 @@
 # kept copy while checking for up to a week after that.
 /vendor/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# The front page's pictures change about as seldom
+/front-*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

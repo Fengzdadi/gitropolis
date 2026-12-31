@@ -381,15 +381,18 @@
     :is(#card-dialog, #post-dialog) .card-panel { max-height: calc(100vh - 16px); padding: 12px; }
     #card-dialog.moment .card-view img { max-height: 40vh; }
     :is(#card-dialog, #post-dialog) .card-x { padding: 8px 10px; margin: -8px -10px; }
-    #landing .eg a { display: inline-block; padding: 8px 0; }
   }
   /* while the city is on its way: the pixel sky and nothing else (the controls arrive with the city) */
   body.waiting { background: #86bfd9; }
   body.waiting #loading { color: #14121c; font-family: 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; font-size: var(--t); text-align: center; padding: 0 16px; place-content: center; }
   body.waiting #bar, body.waiting #legend, body.waiting #hud, body.waiting #date { visibility: hidden; }
-  /* the hosted site's front door: shown when there's no city to draw */
-  #landing { position: fixed; inset: 0; display: none; place-items: center; background: #86bfd9; color: #14121c; font-family: 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; z-index: 20; padding: 16px; }
-  #landing .box { max-width: 620px; width: 100%; }
+  /* the hosted site's front door: shown when there's no city to draw. A city (vite's) stands on the grass
+     beside the words, cut out of a --still at two of its pixels to one of the page's, so it's sharp
+     on a sharp screen; the grass is a patch of the same picture, over and over */
+  #landing { position: fixed; inset: 0; display: none; grid-template-columns: minmax(0, 1fr); overflow: auto; background: #61944a url(/front-grass.webp) 0 0 / 256px; color: #14121c; font-family: 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; z-index: 20;
+    --in: max(40px, calc(50vw - 760px)); padding: 24px 24px 24px var(--in); }
+  #landing .city { position: absolute; left: calc(var(--in) + 572px); right: 0; top: 0; bottom: 0; min-height: 520px; background: url(/front-city.webp) 0 50% / 955px no-repeat; }
+  #landing .box { position: relative; width: 560px; max-width: 100%; margin: auto 0; }
   #landing h1 { font-size: 66px; font-weight: 400; margin: 0 0 6px; }
   #landing p { font-family: 'JetBrains Mono', var(--han) monospace; font-size: 14px; line-height: 1.6; margin: 0 0 22px; }
   #landing form { display: flex; gap: 8px; }
@@ -397,11 +400,37 @@
   #landing #go-year { background: #f2efe9; }
   #landing button:hover, #landing #go-year:hover { background: #ffd873; }
   #landing button { white-space: nowrap; font: var(--t) 'Gitropolis Pixel', 'Pixelify Sans', var(--han) monospace; padding: 0 18px; border: 3px solid #14121c; background: #f2c14e; cursor: pointer; }
-  #landing .lang { position: absolute; top: 16px; right: 16px; padding: 8px 12px; background: #f2efe9; }
-  #landing .eg { margin-top: 18px; font: 13px 'JetBrains Mono', var(--han) monospace; }
-  #landing .eg a { color: #14121c; margin-right: 12px; }
-  #landing .eg + .eg { margin-top: 8px; }
-  @media (max-width: 560px) { #landing h1 { font-size: 44px; } #landing form { flex-wrap: wrap; } #landing input { flex-basis: 100%; } #landing button { flex: 1; padding: 11px 0; } }
+  #landing .lang { position: absolute; z-index: 1; top: 16px; right: 16px; padding: 8px 12px; background: #f2efe9; }
+  /* a repo there's no city of: what's wrong and what to do about it, where the welcome was */
+  #landing .why { margin: 0 0 14px; padding: 14px 16px 14px 26px; border: 3px solid #14121c; box-shadow: inset 10px 0 #c0413b; background: #f2efe9; }
+  #landing .why b { display: block; font-size: var(--t); font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
+  #landing .why p { margin: 8px 0 0; }
+  #landing .why p:empty { display: none; }
+  #landing .why p b { display: inline; font: inherit; font-weight: 600; }
+  #landing .why code { font: inherit; font-weight: 600; white-space: nowrap; }
+  #landing .eg { margin-top: 24px; }
+  #landing .eg .say { font: 14px 'JetBrains Mono', var(--han) monospace; }
+  #landing .eg div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+  #landing .eg a { display: block; min-width: 0; padding-bottom: 8px; border: 3px solid #14121c; background: #f2efe9; color: #14121c; text-decoration: none; font-size: var(--t-small); }
+  #landing .eg a:hover, #landing .eg a:focus-visible { background: #ffd873; }
+  #landing .eg img { display: block; width: 100%; height: auto; aspect-ratio: 125 / 76; background: #61944a; border-bottom: 3px solid #14121c; }
+  #landing .eg b, #landing .eg i { display: block; padding: 0 6px; font-weight: 400; font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #landing .eg b { margin-top: 8px; font-size: var(--t); }
+  #landing .eg i { margin-top: 3px; font-family: 'JetBrains Mono', var(--han) monospace; font-size: 11px; }
+  /* no room beside the words: the city goes above them, its towers in the middle */
+  @media (max-width: 1040px) {
+    #landing { padding: 0 24px 24px; }
+    #landing .city { position: relative; left: auto; min-height: 0; height: 330px; margin: 0 -24px; background-size: 640px; background-position: 50% 0; }
+    #landing .box { margin: 0 auto; }
+  }
+  @media (max-width: 560px) {
+    #landing { padding: 0 16px 24px; }
+    #landing .city { margin: 0 -16px; height: 250px; background-size: 520px; background-position: calc(50% + 16px) -14px; }
+    #landing h1 { font-size: 44px; }
+    #landing form { flex-wrap: wrap; } #landing input { flex-basis: 100%; } #landing button:not(.lang) { flex: 1; padding: 11px 0; }
+    #landing .eg div { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    #landing .eg b { font-size: var(--t-small); } #landing .eg i { font-size: 10px; }
+  }
 </style>
 <base href="/">
 <script type="importmap">
@@ -497,15 +526,29 @@
 <link rel="modulepreload" href="share.js">
 <link rel="modulepreload" href="year.js">
 <link rel="modulepreload" href="png.js">
+<link rel="modulepreload" href="pace.js">
 </head>
 <body>
 <div id="loading" data-zh="正在建城…">BUILDING CITY…</div>
-<div id="landing"><button class="lang" title="Switch to Chinese · 切换到中文" data-zh-title="切换到英文 · Switch to English" aria-label="Switch to Chinese · 切换到中文" data-zh-aria-label="切换到英文 · Switch to English"><span>中</span> / <span>EN</span></button><div class="box">
+<div id="landing"><button class="lang" title="Switch to Chinese · 切换到中文" data-zh-title="切换到英文 · Switch to English" aria-label="Switch to Chinese · 切换到中文" data-zh-aria-label="切换到英文 · Switch to English"><span>中</span> / <span>EN</span></button><div class="city"></div><div class="box">
   <h1>gitropolis</h1>
-  <p data-zh="把你的 git 仓库变成一座像素城市。把任意仓库网址里的 &lt;b&gt;github.com&lt;/b&gt; 换成本站的域名，或者直接在这里输入。">Your git repo as a pixel-art city. Swap <b>github.com</b> for this site in any repository's address, or type one here.</p>
+  <div class="why" role="alert" hidden><b></b><p></p></div>
+  <p class="pitch" data-zh="把你的 git 仓库变成一座像素城市。把任意仓库网址里的 &lt;b&gt;github.com&lt;/b&gt; 换成本站的域名，或者直接在这里输入。">Your git repo as a pixel-art city. Swap <b>github.com</b> for this site in any repository's address, or type one here.</p>
   <form id="go"><input id="repo" placeholder="owner/repo or a GitHub link" data-zh-placeholder="owner/repo 或 GitHub 链接" autocomplete="off" spellcheck="false" aria-label="GitHub repository" data-zh-aria-label="GitHub 仓库"><button data-zh="建城">Build</button><button id="go-year" title="Its year in review, played in the city" data-zh-title="在城市里播放它的年度回顾">Year in review</button></form>
-  <div class="eg"><span data-zh="试试">try</span> <a href="/pallets/flask">pallets/flask</a><a href="/vitejs/vite">vitejs/vite</a><a href="/redis/redis">redis/redis</a><a href="/getify/You-Dont-Know-JS">You-Dont-Know-JS</a></div>
-  <div class="eg"><span data-zh="或者看一年">or watch a year</span> <a href="/a327ex/SNKRX?year=2021">SNKRX, 2021</a><a href="/getify/You-Dont-Know-JS?year=2022">You-Dont-Know-JS, 2022</a></div>
+  <div class="eg"><span class="say" data-zh="或者先看看这几座：">or start with one of these:</span><div>
+    <a href="/pallets/flask"><img src="front-flask.webp" width="125" height="76" loading="lazy" alt=""><b>flask</b><i data-zh="巴黎">Paris</i></a>
+    <a href="/TanStack/query"><img src="front-query.webp" width="125" height="76" loading="lazy" alt=""><b>query</b><i data-zh="威尼斯">Venice</i></a>
+    <a href="/getify/You-Dont-Know-JS"><img src="front-ydkjs.webp" width="125" height="76" loading="lazy" alt=""><b>YDKJS</b><i data-zh="大学城">University Town</i></a>
+    <a href="/a327ex/SNKRX"><img src="front-snkrx.webp" width="125" height="76" loading="lazy" alt=""><b>SNKRX</b><i data-zh="主题乐园">Theme Park</i></a>
+    <a href="/flutter/gallery"><img src="front-gallery.webp" width="125" height="76" loading="lazy" alt=""><b>gallery</b><i data-zh="海滨度假地">Seaside Resort</i></a>
+    <a href="/apache/commons-lang"><img src="front-commons.webp" width="125" height="76" loading="lazy" alt=""><b>commons-lang</b><i data-zh="山城">Mountain City</i></a>
+    <a href="/terraform-aws-modules/terraform-aws-eks"><img src="front-eks.webp" width="125" height="76" loading="lazy" alt=""><b>aws-eks</b><i data-zh="港口城市">Port City</i></a>
+    <a href="/karpathy/nanoGPT"><img src="front-nanogpt.webp" width="125" height="76" loading="lazy" alt=""><b>nanoGPT</b><i data-zh="科技园">Science Park</i></a>
+    <a href="/jakevdp/PythonDataScienceHandbook"><img src="front-pdsh.webp" width="125" height="76" loading="lazy" alt=""><b>data science</b><i data-zh="乡间农庄">Farm Village</i></a>
+    <a href="/openai/openai-agents-python?year=2026"><img src="front-agents.webp" width="125" height="76" loading="lazy" alt=""><b>openai-agents</b><i data-zh="2026 年度回顾">2026 in review</i></a>
+    <a href="/vitejs/vite?year=2026"><img src="front-vite.webp" width="125" height="76" loading="lazy" alt=""><b>vite</b><i data-zh="2026 年度回顾">2026 in review</i></a>
+    <a href="/redis/redis?year=2026"><img src="front-redis.webp" width="125" height="76" loading="lazy" alt=""><b>redis</b><i data-zh="2026 年度回顾">2026 in review</i></a>
+  </div></div>
 </div></div>
 <div id="hud"><h1></h1><div class="stats"></div></div>
 <div id="date"><div class="d"></div><div class="c"></div></div>
