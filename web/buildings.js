@@ -1015,6 +1015,27 @@ function fireEscape(M, S, share) {
   M.swap = false;
 }
 
+// Under new management: somebody other than who built it makes most of the commits now, so the ground floor
+// has been painted over and there's a sign up the corner, in the new owner's colour (spec.owner: the same
+// person's buildings are the same colour all over the city, the few who took over the most have one each)
+const OWNER = [['roof', 3], ['accent', 0], ['primary', 0], ['accent', 1], ['corten', 3], ['accent', 2]];
+function newOwner(M, S, who) {
+  const floor = Math.min(S.spec.cu ? S.spec.cu * 3.4 : S.u * 0.4, S.h * 0.3, S.u * 0.6), hue = rgb(S.P[OWNER[who][0]][OWNER[who][1]]), e = S.u * 0.012;
+  const base = S.walls[0], o = S.walls.find(o => o.y1 - o.y0 >= floor * 0.5) ?? base, x1 = o.cx + o.w / 2, z1 = o.cz + o.d / 2;
+  if (!base.y0) { // (nothing to paint where it stands on legs)
+    const [bx, bz] = [base.cx + base.w / 2 + e, base.cz + base.d / 2 + e], y = Math.min(floor * 0.92, base.y1);
+    M.box(base.cx - base.w / 2, bx, 0, y, base.cz - base.d / 2, bz, [ACC, hue], null, ['nx', 'nz', 'top']);
+  }
+  const k = floor * 0.5, y0 = o.y0 + Math.min(floor * 1.05, (o.y1 - o.y0) * 0.5), y1 = Math.min(y0 + floor * 2.3, S.h * 1.1), out = k * 0.3, face = [ACC, hue], edge = [TRIM, who === OWNER.length - 1 ? S.dark : S.white];
+  M.box(x1 + out - k, x1 + out, y0, y1, z1 + out - k, z1 + out, face, edge);
+  for (const t of [0.12, 0.4, 0.68]) for (const swap of [false, true]) { // what's written down it
+    const [a, z] = swap ? [z1, x1] : [x1, z1];
+    M.swap = swap;
+    M.quad([a + out - k * 0.78, y0 + (y1 - y0) * t, z + out + e], [a + out - k * 0.22, y0 + (y1 - y0) * t, z + out + e], [a + out - k * 0.22, y0 + (y1 - y0) * (t + 0.2), z + out + e], [a + out - k * 0.78, y0 + (y1 - y0) * (t + 0.2), z + out + e], ...edge);
+  }
+  M.swap = false;
+}
+
 // ------------------------------------------------------------ forms
 function buildSlab(M, S) {
   const rt = S.roof, rise = planRoof(rt, S.w, S.d, S.h, 0.25);
@@ -2335,6 +2356,7 @@ function buildPilotis(M, S) {
   const alongX = w >= d, L = alongX ? w : d, W = alongX ? d : w;
   const white = S.era === 'old' ? rgb(S.P.concrete[3]) : S.era === 'mid' ? rgb(S.P.concrete[0]) : S.white;
   const legs = Math.min(h * 0.18, u * 0.45), e = u * 0.03;
+  S.walls?.push({ cx: 0, cz: 0, w, d, y0: legs, y1: h });
   M.swap = !alongX;
   const n = clamp(Math.round(L / (W * 0.8)), 2, 9), cr = Math.min(W * 0.06, u * 0.06);
   for (let i = 0; i <= n; i++) for (const zz of [-W * 0.32, W * 0.32]) {
@@ -2410,6 +2432,7 @@ function buildSupertall(M, S) {
   const kind = ['twist', 'sail', 'crown'][Math.floor(rng() * 3)];
   const g1 = rgb(S.P.glass[rng() < 0.5 ? 0 : 3]), g2 = rgb(S.P.glass[1]), mull = rgb(S.P.metal[2]);
   const R = Math.min(w, d) * 0.5 * SQ * 0.95, base = h * 0.04;
+  S.walls?.push({ cx: 0, cz: 0, w, d, y0: 0, y1: base });
   M.box(-w / 2, w / 2, 0, base, -d / 2, d / 2, [POD, S.base], [TRIM, S.trim]);
   if (kind === 'twist') {
     const n = 14;
@@ -2822,8 +2845,8 @@ export function buildingGeometry(spec = {}) {
   if (sr && !ROOFS.includes(spec.roof)) { const v = sr[form] ?? sr._; if (v && v !== 'default') S.roof = v; }
   S.needsDeck = !!(props.tank || props.ac || props.crane);
   const M = new Builder();
-  if (spec.escape) S.walls = [];
-  const build = () => { const T = BUILDERS[form](M, S); if (T) addProps(M, S, T); if (S.walls?.length) fireEscape(M, S, spec.escape); };
+  if (spec.escape || spec.owner !== undefined) S.walls = [];
+  const build = () => { const T = BUILDERS[form](M, S); if (T) addProps(M, S, T); if (S.walls?.length && spec.escape) fireEscape(M, S, spec.escape); if (S.walls?.length && spec.owner !== undefined) newOwner(M, S, spec.owner); };
   if (spec.shops === undefined) build();
   else { // (it stands back a little, or its shops would be in the road)
     const out = S.u * 0.11;

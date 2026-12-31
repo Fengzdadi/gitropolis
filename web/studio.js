@@ -12,6 +12,8 @@ import { addGroundDetail, addGrowth, LAND_LEAD, LAND_RISE, landOpens } from './s
 import { buildStreets, buildTraffic } from './streets.js';
 import { timed } from './perf.js';
 import { buildTrees } from './trees.js';
+import { buildCurbside } from './curbside.js';
+import { seasonClock, yearAt } from './seasons.js';
 import { rubbleMesh, riseWithTimeline } from './rubble.js';
 
 export const STYLES = {
@@ -255,7 +257,7 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
 }
 
 export function buildStudio(ctx) {
-  const { name, scene, renderer, B, files, districts, unit, SIZE, plateStep, cx, cz, shared, heat, focusAttr, inDeg, hub, t01, layout, chip, wall } = ctx;
+  const { name, scene, renderer, B, files, districts, unit, SIZE, plateStep, cx, cz, shared, heat, focusAttr, inDeg, hub, t01, layout, chip, wall, owners, dates } = ctx;
   // a desert city stands on sand: the open ground and the lawns between blocks become dunes
   const S = layout?.sand ? { ...STYLES[name], land: STYLES[name].sand, lawn: STYLES[name].dune } : STYLES[name];
   const N = files.length;
@@ -359,6 +361,13 @@ export function buildStudio(ctx) {
   // the field's lookup tables were only needed to plan routes; the GPU keeps its own copy of the texture
   const trees = S.pixel && layout ? timed('trees', () => buildTrees({ layout, B, streets, unit: layout.unit, plateStep, shared })) : null;
   if (trees) scene.add(trees);
+  const curbside = trees && buildCurbside({ spots: trees.userData.spots, unit: layout.unit, shared }), season = trees && dates && seasonClock(v => yearAt(dates(v)));
+  if (curbside) {
+    scene.add(curbside);
+    const shadows = scene.onBeforeRender;
+    scene.onBeforeRender = () => { shadows(); curbside.userData.look(); };
+  }
+  let ticked = 0;
   if (streets) { streets.drivable = streets.navigable = streets.clearance = streets.bornAt = streets.opensNear = null; streets.curbs = null; streets.lanes = streets.boats = null; streets.texture.onUpdate = streets.alongTexture.onUpdate = t => { t.image.data = null; }; }
   // a board paints no streets, so its textures are never uploaded and onUpdate never lets go of them
   if (streets && !S.pixel) streets.texture.image.data = streets.alongTexture.image.data = null;
@@ -407,7 +416,7 @@ export function buildStudio(ctx) {
   // box is as tall as what the architect draws there, not as the plan's lot: a long test file is a low
   // house and a short changelog a clock tower, and a box of the plan's height was picked in the empty
   // air over the one and missed on the upper floors of the other
-  const specs = S.pixel && layout ? timed('building specs', () => buildingSpecs({ files, B, inDeg, hub, unit, kind: layout.kind, sites: layout.sites, towers: layout.towers, founders: layout.founders, t01 })) : null;
+  const specs = S.pixel && layout ? timed('building specs', () => buildingSpecs({ files, B, inDeg, hub, unit, kind: layout.kind, sites: layout.sites, towers: layout.towers, founders: layout.founders, owners, t01 })) : null;
   const tall = specs ? specs.map(sp => sp.h) : H;
   files.forEach((f, i) => {
     const b = B[i];
@@ -564,6 +573,9 @@ export function buildStudio(ctx) {
     update: () => {
       const t = shared.uLand.value = landAt ?? shared.uTimeline.value;
       if (land) shared.uPaved.value = land.paved(t);
+      // (the year in review keeps a calendar of its own: see yearStage)
+      if (season) shared.uYear.value = season(shared.uUntil.value <= 1 ? shared.uUntil.value : shared.uTimeline.value, shared.uTime.value - ticked);
+      ticked = shared.uTime.value;
       traffic?.update(shared.uTime.value - shared.uIdle.value, count(), roadY); cityMesh?.userData.syncState();
     },
     // the land's clock, when it isn't the timeline (null: it is): see landClock in streets.js

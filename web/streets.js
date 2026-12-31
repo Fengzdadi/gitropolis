@@ -424,7 +424,7 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
     // narrow for that gets none (where cars drive)
     const room = lane.map(l => l - layout.unit * 0.28);
     const kerb = room.map((r, k) => Math.max(0, Math.min(gap[k] * tex * 0.2, r)));
-    curbs.push({ pts: offset(poly, out, kerb), bare: room.map(r => road >= 1.5 && r < 0), half: half * tex, born: born[id] });
+    curbs.push({ pts: offset(poly, out, kerb), bare: room.map(r => road >= 1.5 && r < 0), half: half * tex, born: born[id], out, busy: weight[id] / maxW });
   });
 
   // --- boats: loops out on the water around each island
