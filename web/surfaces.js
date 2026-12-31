@@ -166,6 +166,16 @@ const GROUND = {
     vec2 rut = vec2(vSurfWP.x + vSurfWP.z * 0.6, vSurfWP.z) / P(18.0);
     float track = step(fract(rut.x), 0.09) + step(fract(rut.x + 0.22), 0.09);
     diffuseColor.rgb *= 1.0 + step(0.9, clod) * 0.16 - step(clod, 0.08) * 0.2 - track * 0.2 * step(0.35, sHash(vec2(floor(rut.x), floor(rut.y))));`,
+  // cut stone: courses of blocks, the joints of each halfway along the last
+  ashlar: /* glsl */`
+    vec3 aN = normalize(vSurfN);
+    if (abs(aN.y) < 0.5) {
+      vec2 f = sFacade(vSurfWP, aN) / vec2(P(11.0), P(6.0));
+      f.x += mod(floor(f.y), 2.0) * 0.5;
+      vec2 g = fract(f);
+      float tone = sHash(floor(f) + 6.0);
+      diffuseColor.rgb *= (tone < 0.2 ? 0.88 : 1.0) * (1.0 - 0.28 * max(step(g.x, 0.09), step(g.y, 0.17)) * sFade(f));
+    }`,
   // a cliff: beds of rock, lighter and darker, split here and there, with a little green on the ledges
   rock: /* glsl */`
     vec3 rN = normalize(vSurfN);

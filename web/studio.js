@@ -153,16 +153,31 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
     // (put up once there's somewhere to go at both ends)
     add(opening(new THREE.BoxGeometry(L, plateStep * 0.7, b.w).rotateY(-Math.atan2(dz, dx)).translate((b.a[0] + b.b[0]) / 2, landTop + plateStep * 0.5, (b.a[1] + b.b[1]) / 2), Math.max(beside(...b.a), beside(...b.b))), S.plate);
   }
-  // stairways up the mountainside: one step per empty directory on the way up
+  // stairways up the mountainside: one flight per empty directory on the way up, each from a landing,
+  // between two stone parapets with a post at every landing
   for (const st of layout.stairs || []) {
-    const rise = st.top / st.n, steps = [];
+    const rise = st.top / st.n, rest = 0.34, fine = Math.max(4, Math.min(9, Math.round(rise / (layout.unit * 0.06)))), tread = st.run * (1 - rest) / fine, wide = st.w * 0.09, tall = layout.unit * 0.1;
+    const steps = [], walls = [], slope = rise / (st.run * (1 - rest));
+    // (built going out along x from the mountain, then turned the way it goes)
+    const stand = (to, x0, x1, y, z, w, lean = 0) => {
+      const g = new THREE.BoxGeometry(x1 - x0, y, w).toNonIndexed(), p = g.attributes.position;
+      if (lean) { for (let k = 0; k < p.count; k++) if (p.getY(k) > 0) p.setY(k, y / 2 - (p.getX(k) + (x1 - x0) / 2) * lean); g.computeVertexNormals(); }
+      to.push(g.translate((x0 + x1) / 2, y / 2, z).rotateY(-Math.atan2(st.dz, st.dx)).translate(st.x, landTop, st.z));
+    };
     for (let k = 0; k < st.n; k++) {
-      const d = (k + 0.5) * st.run, hk = st.top - k * rise;
-      const g = new THREE.BoxGeometry(st.run * 1.02, plateStep + hk, st.w);
-      g.rotateY(-Math.atan2(st.dz, st.dx)).translate(st.x + st.dx * d, landTop + (plateStep + hk) / 2, st.z + st.dz * d);
-      steps.push(g);
+      const x = k * st.run, y = plateStep + st.top - k * rise, x2 = x + st.run * rest;
+      stand(steps, x, x2, y, 0, st.w - wide * 2);
+      for (let i = 0; i < fine; i++) stand(steps, x2 + i * tread, x2 + (i + 1) * tread, y - rise * (i + 1) / (fine + 1), 0, st.w - wide * 2);
+      for (const s of [-1, 1]) {
+        const z = s * (st.w - wide) / 2;
+        stand(walls, x, x2, y + tall, z, wide);
+        stand(walls, x2, x + st.run, y + tall, z, wide, slope);
+        stand(walls, x2 - wide * 0.8, x2 + wide * 0.8, y + tall * 1.7, z, wide * 1.5);
+      }
     }
-    add(opening(mergeGeometries(steps), beside(st.x, st.z)), S.plaza);
+    const when = beside(st.x, st.z);
+    add(opening(mergeGeometries(steps), when), S.plaza, 'ashlar');
+    add(opening(mergeGeometries(walls), when), S.plaza, 'ashlar');
   }
   // cable car across the river: a cable between the peaks, two red cabins on it
   for (const c of layout.cables || []) {
