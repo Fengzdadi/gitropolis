@@ -82,6 +82,8 @@ const SF = ['slab', 'tower', 'setback', 'house'], styleItem = (style, form, era,
   spec: { form, era, style, seed, w: sizes[form][0], d: sizes[form][1], h: sizes[form][2] }, name: `${style} ${form}`,
 });
 group('styles', () => { for (let r = 0; r < STYLES.length; r += 3) rows.push({ label: 'styles', items: STYLES.slice(r, r + 3).flatMap((st, k) => SF.map((f, i) => styleItem(st, f, 'mid', 21 + r + k * 4 + i))) }); });
+// what tests and docs live in: three kinds each, and a row of them
+group('houses', () => { for (const use of ['test', 'docs']) rows.push({ label: use, items: [...[1, 2, 12].map(seed => ({ spec: { form: 'house', roof: 'gable', use, seed, era: 'mid', w: 6, d: 5, h: 5 }, name: `house for ${use}` })), { spec: { form: 'house', roof: 'gable', use, row: 4, seed: 4, era: 'mid', w: 14, d: 4.5, h: 5 }, name: `${use}, a row` }] }); });
 // one style across the three eras
 group('eras', () => rows.push({ label: 'rust x era', items: ERAS.flatMap((era, k) => SF.map((f, i) => styleItem(Q.get('era_style') || 'rust', f, era, 41 + k * 4 + i))) }));
 // landmarks, then the same landmarks in other vernaculars

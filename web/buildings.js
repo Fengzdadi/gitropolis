@@ -44,14 +44,15 @@ export const CAPITAL = ['pilotis', 'congress', 'cathedral']; // the planned capi
 export const DESERT = ['supertall', 'needle']; // the desert boomtown
 export const FARMSTEAD = ['barn', 'silo', 'windmill', 'bales']; // the farm village
 export const FORMS = [...BASE_FORMS, ...LANDMARKS, ...INDUSTRY, ...CAMPUS, ...CAPITAL, ...DESERT, ...FARMSTEAD];
-export const STYLES = ['rust', 'c', 'cpp', 'go', 'python', 'js', 'ts', 'java', 'ruby', 'php', 'shell', 'default'];
+export const STYLES = ['rust', 'c', 'cpp', 'go', 'python', 'js', 'ts', 'java', 'ruby', 'php', 'shell', 'dart', 'swift', 'lua', 'csharp', 'default'];
 export const ERAS = ['old', 'mid', 'new'];
 export const ROOFS = ['flat', 'gable', 'hip', 'mansard', 'spire', 'dome'];
 // window: a pane laid on a wall (glass, but the city drops it when buildings are too small to show it)
-export const PARTS = { wall: 0, roof: 1, trim: 2, glass: 3, accent: 4, podium: 5, window: 6, lamp: 7, works: 8, beacon: 9 };
+export const PARTS = { wall: 0, roof: 1, trim: 2, glass: 3, accent: 4, podium: 5, window: 6, lamp: 7, works: 8, beacon: 9, awning: 10 };
 const WALL = 0, ROOF = 1, TRIM = 2, GLASS = 3, ACC = 4, POD = 5, WIN = 6;
 // on a building site at night: a floodlight, whatever it lights, and the red lamp on a crane
 const LAMP = 7, WORKS = 8, BEACON = 9;
+const AWN = 10; // (striped, close up)
 
 const TAU = Math.PI * 2, SQ = Math.SQRT2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -69,7 +70,7 @@ function mulberry32(a) {
 
 // ------------------------------------------------------------ mesh builder
 class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.k = []; this.swap = false; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.k = []; this.swap = false; this.ox = this.oz = 0; }
 
   // One triangle, CCW seen from outside. `ref` (optional) is a point known to be
   // inside the solid: the winding is flipped if the normal points toward it.
@@ -79,6 +80,7 @@ class Builder {
       c = [b[2], b[1], b[0]]; b = t;
       if (ref) ref = [ref[2], ref[1], ref[0]];
     }
+    const { ox, oz } = this; // (where at() stands it)
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -90,7 +92,7 @@ class Builder {
         nz * ((a[2] + b[2] + c[2]) / 3 - ref[2]);
       if (d < 0) { const t = b; b = c; c = t; nx = -nx; ny = -ny; nz = -nz; }
     }
-    this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    this.p.push(a[0] + ox, a[1], a[2] + oz, b[0] + ox, b[1], b[2] + oz, c[0] + ox, c[1], c[2] + oz);
     for (let i = 0; i < 3; i++) { this.n.push(nx, ny, nz); this.c.push(col[0], col[1], col[2]); this.k.push(part); }
   }
 
@@ -353,6 +355,28 @@ function applyStyle(S, shade) {
         R('concrete', 2), R('metal', 1), R('metal', 1), R('metal', 1));
       S.win = R('glass', 0);
       break;
+    case 'dart':
+      set(by(R('stone', 1), R('stone', 0), R('concrete', 3)), S.white, by(R('stone', 2), R('concrete', 1), R('metal', 1)),
+        R('concrete', 2), by(R('roof', 0), R('roof', 0), R('roof', 3)), R('roof', 2));
+      S.win = by(S.dark, R('glass', 2), R('glass', 1)); S.spireC = S.domeC = R('roof', 3);
+      break;
+    case 'swift':
+      set(by(R('glass', 2), R('glass', 1), R('glass', 0)), by(R('concrete', 3), S.white, S.white), by(R('stone', 1), R('concrete', 0), R('concrete', 0)),
+        R('concrete', 0), R('metal', 0), R('metal', 1));
+      S.solid = R('concrete', 3); S.accent = R('corten', 3);
+      S.win = R('glass', by(2, 1, 1)); S.spireC = R('metal', 2); S.domeC = R('glass', 0);
+      break;
+    case 'lua':
+      set(by(R('concrete', 0), S.white, S.white), by(R('primary', 0), R('primary', 0), R('water', 0)), by(R('concrete', 1), R('primary', 0), R('water', 0)),
+        R('concrete', 0), by(R('roof', 0), R('primary', 0), R('water', 0)), R('primary', 0));
+      S.win = by(S.dark, R('glass', 2), R('glass', 2)); S.spireC = S.white; S.domeC = S.white;
+      break;
+    case 'csharp':
+      // (a whole town under purple is a gloomy one: half the roofs are slate or moss)
+      set(by(R('wood', 0), R('beige', 0), R('wood', 0)), by(S.dark, R('corten', 1), R('metal', 1)), R('concrete', 2),
+        R('metal', 1), [R('pop', 1), R('pop', 1), R('roof', 2), R('green', 1)][Math.floor(S.rng() * 4)], R('metal', 1));
+      S.accent = R('pop', 1); S.win = by(R('glass', 2), R('glass', 2), R('glass', 3)); S.spireC = S.domeC = R('pop', 1);
+      break;
   }
 }
 
@@ -361,6 +385,7 @@ const STYLE_ROOF = {
   python: { _: 'flat', house: 'gable' }, js: { _: 'flat', house: 'hip' }, ts: { _: 'flat' },
   java: { _: 'flat', house: 'hip' }, ruby: { _: 'mansard', house: 'gable', shed: 'flat', plant: 'flat', frame: 'flat', hall: 'default' },
   php: { _: 'flat', house: 'gable' }, shell: { _: 'flat', house: 'gable', slab: 'gable' },
+  dart: { _: 'flat', house: 'gable' }, swift: { _: 'flat' }, lua: { _: 'flat', house: 'hip' }, csharp: { _: 'flat', house: 'gable' },
 };
 
 const eps = g => Math.max(g.u * 0.012, 0.004);
@@ -386,7 +411,7 @@ function band(M, g, ya, yb, out, side, top) {
 // Grid / ribbon of flat window quads on both visible faces.
 function windows(M, g, W) {
   const n = W.n, fh = (W.yb - W.ya) / n, off = W.off ?? eps(g);
-  for (let f = 0; f < 2; f++) {
+  for (let f = W.only || 0; f < 2; f++) {
     const a0 = lo(g, f), span = hi(g, f) - a0;
     const nc = W.ribbon ? 1 : clamp(Math.round(span / W.bay), 1, W.maxC || 4), bw = span / nc;
     for (let j = W.from || 0; j < n; j++) {
@@ -684,6 +709,77 @@ STY.shell = (M, S, g) => {
   return done(g, Y1, e * 0.7);
 };
 
+// Danish housing (Dart was made in Aarhus): pale brick with white frames, and balconies that step from
+// one floor to the next
+STY.dart = (M, S, g) => {
+  const { y0, H, u, e } = g, lod = S.nb, gh = g.grounded ? Math.min(H * 0.07, u * 0.2) : 0, ch = Math.min(u * 0.07, H * 0.05), wt = [TRIM, S.trim];
+  const ya = y0 + gh, yb = g.y1 - ch;
+  plinth(M, g, gh, e * 0.4, [POD, S.base], wt);
+  walls(M, g, ya, yb, [WALL, S.wall]);
+  capSlab(M, g, yb, g.y1, e * 0.7, wt, [ROOF, S.flat]);
+  const n = floorsFor(g, ya, yb, 0.5, lod > 1 ? 3 : 5), fh = (yb - ya) / n, out = u * 0.1;
+  windows(M, g, { ya, yb, n, bay: u * 0.5, maxC: 2, ww: 0.44, wh: 0.5, col: S.win, part: GLASS, frame: [S.trim, 0.16] });
+  for (let f = 0; f < 2; f++) { // a deck and its rail, left and right by turns
+    const a0 = lo(g, f), span = hi(g, f) - a0;
+    for (let j = 0; j < n; j++) {
+      const a = a0 + span * ((j + f) % 2 ? 0.52 : 0.06), y = ya + j * fh + fh * 0.12;
+      ledge(M, g, f, a, a + span * 0.42, y, y + fh * 0.3, out, [TRIM, S.trim], [TRIM, S.base]);
+    }
+  }
+  return done(g, g.y1, e * 0.7);
+};
+
+// all glass, with a white sill round every floor that stands well out from it, for shade (Swift: Cupertino)
+STY.swift = (M, S, g) => {
+  const { y0, H, u, e } = g, lod = S.nb, gh = g.grounded ? Math.min(H * 0.05, u * 0.12) : 0, ts = Math.min(u * 0.07, H * 0.05), wt = [TRIM, S.trim];
+  const ya = y0 + gh, yb = g.y1 - ts, out = e * 2.4;
+  plinth(M, g, gh, e * 1.5, [POD, S.base], wt);
+  walls(M, g, ya, yb, [GLASS, S.wall]);
+  capSlab(M, g, yb, g.y1, out, wt, [ROOF, S.flat]);
+  const n = floorsFor(g, ya, yb, 0.42, lod > 1 ? 4 : 7), fh = (yb - ya) / n;
+  for (let j = 1; j < n; j++) band(M, g, ya + j * fh - ts * 0.4, ya + j * fh + ts * 0.4, out, wt, wt);
+  if (g.grounded) put(M, g, 0, g.cx - g.w * 0.12, g.cx + g.w * 0.12, ya, ya + fh * 0.7, eps(g) * 1.4, TRIM, S.accent); // the way in
+  return done(g, g.y1, out);
+};
+
+// Brazilian modern (Lua comes from Rio): white concrete, tall sun fins over the windows, a wall of blue
+// tiles at the foot, and up on the roof a white dome: the moon it's named for
+STY.lua = (M, S, g) => {
+  const { y0, H, u, e } = g, lod = S.nb, gh = g.grounded ? Math.min(H * 0.18, u * 0.45) : 0, ts = Math.min(u * 0.08, H * 0.05), hs = g.last ? Math.min(u * 0.2, H * 0.12) : 0;
+  const Y1 = g.y1 - hs, ya = y0 + gh, yb = Y1 - ts, wl = [TRIM, S.wall];
+  plinth(M, g, gh, -e * 0.8, [POD, S.base], null); // (set back: the floors above stand out over it)
+  walls(M, g, ya, yb, [WALL, S.wall]);
+  capSlab(M, g, yb, Y1, e * 1.4, wl, [ROOF, S.flat]);
+  windows(M, g, { ya, yb, n: 1, ribbon: true, rib: 0.9, wh: 0.84, col: S.win, part: GLASS });
+  for (let f = 0; f < 2; f++) {
+    const a0 = lo(g, f) + u * 0.05, span = hi(g, f) - lo(g, f) - u * 0.1, nc = clamp(Math.round(span / (u * 0.16)), 3, lod > 1 ? 5 : 8), t = u * 0.035;
+    for (let k = 0; k <= nc; k++) { const a = a0 + span * k / nc; ledge(M, g, f, a - t / 2, a + t / 2, ya, yb, e * 1.1, wl, null); }
+  }
+  if (g.last) { const r = u * 0.24; M.loft(g.cx + g.w * 0.16, g.cz - g.d * 0.12, [[Y1, r, r], [Y1 + hs * 0.62, r * 0.78, r * 0.78], [g.y1, r * 0.3, r * 0.3]], 8, [TRIM, S.domeC], { cap: [TRIM, S.domeC] }); }
+  return done(g, Y1, e * 1.4);
+};
+
+// north-western timber (C#: Redmond): a dark frame with braces across it, boards and big panes between
+STY.csharp = (M, S, g) => {
+  const { y0, H, u, e } = g, lod = S.nb, gh = g.grounded ? Math.min(H * 0.09, u * 0.24) : 0, ts = Math.min(u * 0.08, H * 0.05), fr = [TRIM, S.trim];
+  const ya = y0 + gh, yb = g.y1 - ts, t = Math.max(u * 0.05, 1e-3), out = e * 0.7;
+  plinth(M, g, gh, e * 0.8, [POD, S.base], fr);
+  walls(M, g, ya, yb, [WALL, S.wall]);
+  capSlab(M, g, yb, g.y1, e * 1.8, [TRIM, S.accent], [ROOF, S.flat]);
+  const n = floorsFor(g, ya, yb, 0.7, lod > 1 ? 2 : 4), fh = (yb - ya) / n;
+  windows(M, g, { ya, yb, n, bay: u * 0.5, maxC: 3, ww: 0.62, wh: 0.52, col: S.win, part: GLASS });
+  for (let f = 0; f < 2; f++) {
+    const a0 = lo(g, f), span = hi(g, f) - a0, nc = clamp(Math.round(span / (u * 0.5)), 1, 3);
+    for (let k = 0; k <= nc; k++) { if (f && k === nc) continue; const a = clamp(a0 + span * k / nc, a0 + t / 2, a0 + span - t / 2); ledge(M, g, f, a - t / 2, a + t / 2, ya, yb, out, fr, null); }
+    if (lod === 1) for (let j = 0; j < n; j++) { // a brace a floor, one way and then the other
+      const k = j % nc, up = (j + f) % 2, x0 = a0 + span * k / nc, x1 = a0 + span * (k + 1) / nc, y = ya + j * fh, p = (a, yy) => f ? [g.x1 + out * 0.6, yy, a] : [a, yy, g.z1 + out * 0.6];
+      M.strut(p(up ? x1 : x0, y), p(up ? x0 : x1, y + fh), t * 0.7, TRIM, S.trim);
+    }
+  }
+  for (let j = 1; j < n; j++) band(M, g, ya + j * fh - t * 0.5, ya + j * fh + t * 0.5, out, fr, fr);
+  return done(g, g.y1, e * 1.8);
+};
+
 function styleBlock(M, S, o) {
   const { cx, cz, w, d, y0, y1 } = o;
   const g = { cx, cz, w, d, y0, y1, x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2, u: Math.min(w, d), H: y1 - y0,
@@ -708,7 +804,7 @@ function planRoof(type, w, d, h, cap) {
 // Gable with ridge along x (or z via the swap trick). Eaves overhang by ov and
 // keep the slope, so they dip slightly below the wall top like real eaves.
 function gable(M, cx, cz, W, D, y0, rise, ov, axis, roofC, endPart, endC) {
-  if (axis === 'z') { M.swap = true; gable(M, cz, cx, D, W, y0, rise, ov, 'x', roofC, endPart, endC); M.swap = false; return; }
+  if (axis === 'z') { M.swap = !M.swap; gable(M, cz, cx, D, W, y0, rise, ov, 'x', roofC, endPart, endC); M.swap = !M.swap; return; }
   const x0 = cx - W / 2, x1 = cx + W / 2, zf = cz + D / 2, zb = cz - D / 2;
   const yr = y0 + rise, yE = y0 - rise * ov / (D / 2);
   M.quad([x0, yE, zf + ov], [x1, yE, zf + ov], [x1, yr, cz], [x0, yr, cz], ROOF, roofC);
@@ -833,7 +929,55 @@ function addProps(M, S, T) {
   if (T.flat) {
     if (p.tank) { const [x, z] = slot(); tankProp(M, S, x, T.y, z, Tu); }
     if (p.ac) { const [x, z] = slot(); acProp(M, S, x, T.y, z, Tu); }
+    if (S.spec.top && Math.min(T.w, T.d) > S.u * 0.3) roofTop(M, S, T, S.spec.top, slot, 4 - (si - rot));
   }
+}
+
+// ------------------------------------------------------------ what's on the roof and in the street
+// A flat roof is most of what's seen of a tower from up here. spec.top: { units: how many air
+// conditioners (the more functions the file has), garden (nobody's changed it for a year), solar }
+function roofTop(M, S, T, top, slot, free) {
+  const y = T.y + S.u * 0.004, qw = T.w * 0.17, qd = T.d * 0.17, t = Math.min(qw, qd), shade = (c, k) => c.map(v => v * k);
+  M.quad([T.cx - T.w * 0.44, y, T.cz + T.d * 0.44], [T.cx + T.w * 0.44, y, T.cz + T.d * 0.44], [T.cx + T.w * 0.44, y, T.cz - T.d * 0.44], [T.cx - T.w * 0.44, y, T.cz - T.d * 0.44], ROOF, shade(S.flat, 0.78)); // the deck, inside its parapet
+  if (top.garden && free-- > 0) {
+    const [x, z] = slot(), g = rgb(S.P.green[0]), dk = rgb(S.P.green[1]);
+    M.box(x - qw, x + qw, y, y + t * 0.3, z - qd, z + qd, [TRIM, S.pick('wood', 0)], [TRIM, g], ['nx', 'nz']);
+    for (const [a, b, k] of [[-0.55, -0.4, 1], [0.35, -0.5, 0.8], [0.5, 0.45, 1.1]]) M.taper(x + qw * a, z + qd * b, t * 0.62 * k, t * 0.62 * k, t * 0.2, t * 0.2, y + t * 0.3, y + t * (0.3 + 0.9 * k), [TRIM, dk], [TRIM, g]);
+  }
+  if (top.solar && free-- > 0) {
+    const [x, z] = slot();
+    for (const k of [-0.62, 0.12, 0.86]) M.boxH(x - qw, x + qw, z + qd * (k - 0.3), z + qd * (k + 0.24), y, [y + t * 0.5, y + t * 0.5, y + t * 0.1, y + t * 0.1], [TRIM, S.alu], [GLASS, rgb(S.P.primary[0])], ['nx', 'nz']);
+  }
+  if (top.units && free > 0) {
+    const [x, z] = slot(), r = t * 0.42;
+    for (let k = 0; k < top.units; k++) {
+      const cx = x + (k % 2 ? 1 : -1) * qw * 0.5, cz = z + (k < 2 ? 1 : -1) * qd * 0.5, h = y + r * 1.3;
+      M.box(cx - r, cx + r, y, h, cz - r, cz + r, [TRIM, S.metal], [TRIM, S.alu], ['nx', 'nz']);
+      M.quad([cx - r * 0.55, h + r * 0.03, cz + r * 0.55], [cx + r * 0.55, h + r * 0.03, cz + r * 0.55], [cx + r * 0.55, h + r * 0.03, cz - r * 0.55], [cx - r * 0.55, h + r * 0.03, cz - r * 0.55], TRIM, S.dark); // the fan
+    }
+  }
+}
+// Down in the street: the way in, and a shop for what the file has to offer (spec.shops: the more it
+// exports, the more of them; what keeps itself to itself has a door and no more). In a strip along the
+// two sides that can be seen, `out` deep, a bay to each: the front first, then round the corner
+function shopFronts(M, S, n, out) {
+  const { w, d, h, u } = S, sh = Math.min(S.spec.cu ? S.spec.cu * 3.4 : u * 0.32, h * 0.28, u * 0.5), deep = out * 0.45, dark = [POD, S.dark];
+  const hues = [S.P.accent[1], S.P.accent[0], S.P.green[1], S.P.primary[0], S.P.accent[2]], from = Math.floor(S.rng() * hues.length);
+  const bays = [[w, d], [d, w]].map(([L, D], f) => { const k = clamp(Math.floor(L * 0.96 / (sh * 1.3)), 1, 5); return Array.from({ length: k }, (_, i) => ({ f, x: L * 0.96 * ((i + 0.5) / k - 0.5), r: Math.min(L * 0.48 / k, sh * 0.9), z: D / 2 })); });
+  const door = bays[0].splice(Math.floor(S.rng() * bays[0].length), 1)[0], shops = [...bays[0], ...bays[1].reverse()].slice(0, n);
+  const face = ({ f }, draw) => { M.swap = f === 1; draw(); M.swap = false; };
+  face(door, () => {
+    const { x, z } = door, r = sh * 0.32;
+    M.quad([x - r, 0, z + deep], [x + r, 0, z + deep], [x + r, sh * 0.74, z + deep], [x - r, sh * 0.74, z + deep], WIN, S.dark);
+    M.box(x - r * 1.5, x + r * 1.5, sh * 0.74, sh * 0.9, z, z + out, [ACC, S.accent], [ACC, S.accent], ['nx', 'nz']);
+    for (const s of [-1, 1]) M.box(x + s * r * 1.25 - r * 0.22, x + s * r * 1.25 + r * 0.22, 0, sh * 0.74, z, z + deep, [TRIM, S.trim], null, ['nx', 'nz', 'top']);
+  });
+  shops.forEach((bay, k) => face(bay, () => {
+    const { x, r, z } = bay, hue = rgb(hues[(from + k) % hues.length]), q = r * 0.84;
+    M.box(x - r, x + r, 0, sh * 0.98, z, z + deep, dark, [TRIM, S.trim], ['nx', 'nz']);
+    M.quad([x - q, sh * 0.14, z + deep * 1.05], [x + q, sh * 0.14, z + deep * 1.05], [x + q, sh * 0.7, z + deep * 1.05], [x - q, sh * 0.7, z + deep * 1.05], WIN, S.pick('glass', 3));
+    M.boxH(x - r, x + r, z + deep, z + out * 1.15, sh * 0.62, [sh * 0.96, sh * 0.96, sh * 0.7, sh * 0.7], [AWN, hue], [AWN, hue], ['nx', 'nz']);
+  }));
 }
 
 // ------------------------------------------------------------ forms
@@ -869,6 +1013,11 @@ function buildSetback(M, S) {
     const hi = avail * wts[i] / ws;
     r = block(M, S, { cx: 0, cz: 0, w: S.w * sc[i], d: S.d * sc[i], y0: y, y1: y + hi, ground: i === 0, top: i === n - 1 ? topFor(S, rt) : 'flat', last: i === n - 1 });
     y += hi;
+    if (S.spec.top?.garden && i < n - 1) { // hedges along the terrace
+      const x = S.w * sc[i] / 2, z = S.d * sc[i] / 2, k = S.w * (sc[i] - sc[i + 1]) * 0.16, g = [TRIM, rgb(S.P.green[1])], t = [TRIM, rgb(S.P.green[0])];
+      M.box(-x * 0.9, x * 0.94, y, y + k * 1.5, z * 0.94 - k, z * 0.94, g, t, ['nx', 'nz']);
+      M.box(x * 0.94 - k, x * 0.94, y, y + k * 1.5, -z * 0.9, z * 0.94 - k, g, t, ['nx', 'nz', 'pz']);
+    }
   }
   return roofOn(M, S, r, rt, rise);
 }
@@ -888,8 +1037,10 @@ function buildPodium(M, S) {
   return roofOn(M, S, r, rt, rise);
 }
 
-function buildHouse(M, S) {
-  const { w, d, h, u } = S, rt = S.roof, e = u * 0.04;
+// one house, its door on the +z face. o: side (-1, 1), which half of the front the door's in, big: a wide
+// metal door in the other half, instead of the window, blind: no window on the +x face, bare: no chimney
+function oneHouse(M, S, w, d, h, o = {}) {
+  const u = Math.min(w, d), rt = S.roof, e = u * 0.04;
   const rise = rt === 'flat' ? 0 : planRoof(rt, w, d, h, 0.5);
   const mono = S.era === 'new' && rt === 'flat', sl = mono ? Math.min(h * 0.22, u * 0.3) : 0;
   const wallH = h - rise - sl, ph = Math.min(wallH * 0.13, u * 0.15);
@@ -907,20 +1058,148 @@ function buildHouse(M, S) {
     }
   }
   // door + little porch roof on the +z face
-  const dx = (S.rng() < 0.5 ? -1 : 1) * w * 0.2, dw = Math.min(w * 0.2, u * 0.2), dh = Math.min(wallH * 0.62, u * 0.4);
+  const dx = (o.side || (S.rng() < 0.5 ? -1 : 1)) * w * 0.2, dw = Math.min(w * 0.2, u * 0.2), dh = Math.min(wallH * 0.62, u * 0.4);
   M.box(dx - dw / 2, dx + dw / 2, ph, ph + dh, d / 2, d / 2 + e * 0.6, [TRIM, rgb(S.P.accent[1])], [TRIM, S.trim]);
   M.box(dx - dw * 0.8, dx + dw * 0.8, ph + dh, ph + dh + e * 0.8, d / 2, d / 2 + e * 3, [TRIM, S.trim], [TRIM, S.trim]);
-  if (S.era === 'new') M.box(-dx - w * 0.17, -dx + w * 0.17, wallH * 0.22, wallH * 0.82, d / 2, d / 2 + e * 0.5, [GLASS, rgb(S.P.glass[0])], null, ['top']);
-  if (S.style !== 'default') houseStyle(M, S, { w, d, u, e, ph, wallH, dx });
+  if (S.era === 'new' && !o.big) M.box(-dx - w * 0.17, -dx + w * 0.17, wallH * 0.22, wallH * 0.82, d / 2, d / 2 + e * 0.5, [GLASS, rgb(S.P.glass[0])], null, ['top']);
+  if (S.style !== 'default') houseStyle(M, S, { w, d, u, e, ph, wallH, dx, big: o.big, blind: o.blind });
+  if (o.big) rollerDoor(M, S, -dx - w * 0.19, -dx + w * 0.19, ph * 0.3, ph + (wallH - ph) * 0.74, d / 2 + e * 0.5);
   const pz = S.style === 'python';
   const T = roofOn(M, S, r, rt, rise, pz ? 'z' : undefined);
   if (pz && rt === 'gable') steppedGable(M, 0, d / 2 + r.ex + e * 0.5, w + 2 * r.ex, wallH, rise, e * 1.4, S.wall, S.trim);
-  if (rt === 'gable') { // brick chimney sitting on the ridge
+  if (rt === 'gable' && !o.bare) { // brick chimney sitting on the ridge
     const ax = pz ? 'z' : w >= d ? 'x' : 'z', cs = u * 0.1, off = (S.rng() < 0.5 ? -1 : 1) * (ax === 'x' ? w : d) * 0.27;
     const cx = ax === 'x' ? off : 0, cz = ax === 'x' ? 0 : off, br = rgb(S.P.brick[1]);
     M.box(cx - cs, cx + cs, wallH + rise * 0.5, wallH + rise + cs * 1.7, cz - cs, cz + cs, [WALL, br], [TRIM, S.trim]);
   }
   return T;
+}
+
+
+// ------------------------------------------------------------ what a house is for
+// spec.use: tests are houses with a workshop to them, a wide metal door where things are taken in and
+// tried out; docs are houses to sit and read in, with a porch, a bay window or rooms up in the roof.
+// Each has a few to pick from, or half of a big repo is the same house. spec.row: a big file is that
+// many of them wall to wall, not one very long one.
+const rollerDoor = (M, S, x0, x1, y0, y1, z) => {
+  M.quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], TRIM, S.pick('metal', 2));
+  for (const k of [0.3, 0.62]) { const y = y0 + (y1 - y0) * k, t = (y1 - y0) * 0.06; M.quad([x0, y, z + 0.002], [x1, y, z + 0.002], [x1, y + t, z + 0.002], [x0, y + t, z + 0.002], TRIM, S.steel); }
+};
+// builds something round the middle of its own, and stands it at x, z
+const at = (M, x, z, build) => {
+  const { ox, oz } = M;
+  if (M.swap) { M.ox += z; M.oz += x; } else { M.ox += x; M.oz += z; }
+  const T = build();
+  M.ox = ox; M.oz = oz;
+  return T && { ...T, cx: T.cx + x, cz: T.cz + z };
+};
+
+const HOMES = {
+  // a garage on the side
+  garage(M, S, w, d, h, side) {
+    const gw = w * 0.36, x = side * (w - gw) / 2, gh = h * 0.42, z1 = d * 0.42, z0 = -d * 0.22;
+    M.boxH(x - gw / 2, x + gw / 2, z0, z1, 0, [gh, gh, gh * 0.88, gh * 0.88], [WALL, S.trim], [ROOF, S.flat]);
+    rollerDoor(M, S, x - gw * 0.36, x + gw * 0.36, 0, gh * 0.7, z1 + 0.004);
+    return at(M, -side * gw / 2, 0, () => oneHouse(M, S, w - gw, d, h, { blind: side > 0 }));
+  },
+  // a wing out to the front, the big door in the end of it
+  ell(M, S, w, d, h, side) {
+    const md = d * 0.62, ww = w * 0.42, wd = d * 0.7, wallH = h - planRoof('gable', w, md, h, 0.5), x = side * (w - ww) / 2 * 0.92;
+    const T = at(M, 0, -(d - md) / 2, () => oneHouse(M, S, w, md, h, { side: -side, blind: side > 0, bare: true }));
+    at(M, x, (d - wd) / 2, () => {
+      M.box(-ww / 2, ww / 2, 0, wallH, -wd / 2, wd / 2, [WALL, S.era === 'new' ? S.solid : S.wall], null, ['top', 'nz']);
+      gable(M, 0, 0, ww, wd, wallH, Math.min(ww * 0.5, h - wallH) * 0.9, Math.min(w, md) * 0.04, 'z', S.pitch, WALL, S.trim);
+      rollerDoor(M, S, -ww * 0.32, ww * 0.32, 0, wallH * 0.74, wd / 2 + 0.004);
+    });
+    return T;
+  },
+  // the big door in the front of the house itself, and a skylight over it
+  shop(M, S, w, d, h, side) {
+    const T = oneHouse(M, S, w, d, h, { side: -side, big: true });
+    if (S.roof === 'gable' && S.style !== 'python') onRoof(M, S, w, d, h, (y, z) => {
+      const a = side * w * 0.2, t = w * 0.15;
+      M.quad([a - t, y(0.25), z(0.25)], [a + t, y(0.25), z(0.25)], [a + t, y(0.72), z(0.72)], [a - t, y(0.72), z(0.72)], GLASS, S.pick('glass', 0));
+    });
+    return T;
+  },
+  // a porch along the front, on posts
+  porch(M, S, w, d, h) {
+    const md = d * 0.76, z0 = md - d / 2, z1 = d / 2, wallH = h - planRoof('gable', w, md, h, 0.5), t = Math.min(w, d) * 0.035;
+    M.box(-w * 0.46, w * 0.46, 0, h * 0.05, z0, z1, [TRIM, S.pick('wood', 0)], [TRIM, S.pick('wood', 0)], ['nx', 'nz']);
+    M.boxH(-w * 0.48, w * 0.48, z0, z1, wallH * 0.74, [wallH * 0.94, wallH * 0.94, wallH * 0.79, wallH * 0.79], [TRIM, S.trim], [ROOF, S.pitch], ['nx', 'nz']);
+    for (const k of [-0.44, 0, 0.44]) M.box(w * k - t, w * k + t, h * 0.05, wallH * 0.76, z1 - t * 3, z1 - t, [TRIM, S.white], null, ['nx', 'nz', 'top']);
+    return at(M, 0, -(d - md) / 2, () => oneHouse(M, S, w, md, h));
+  },
+  // two rooms up in the roof, a window each
+  dormers(M, S, w, d, h) {
+    if (S.roof === 'hip' || S.style === 'python') return HOMES.bay(M, S, w, d, h, 1);
+    const T = oneHouse(M, S, w, d, h);
+    onRoof(M, S, w, d, h, (y, z) => { for (const k of [-0.24, 0.24]) dormer(M, S, w * k, w * 0.085, y(0.12), y(0.62), z(0.12), z(0.8)); });
+    return T;
+  },
+  // a bay window under a little roof of its own, looking out to the front
+  bay(M, S, w, d, h, side) {
+    const md = d * 0.88, wallH = h - planRoof('gable', w, md, h, 0.5), bw = w * 0.17, x = side * w * 0.2, z0 = md - d / 2, z1 = d / 2, y1 = wallH * 0.84;
+    M.box(x - bw, x + bw, 0, wallH * 0.3, z0, z1, [WALL, S.trim], null, ['nx', 'nz', 'top']);
+    M.box(x - bw, x + bw, wallH * 0.3, y1, z0, z1, [WIN, S.pick('glass', 1)], null, ['nx', 'nz', 'top']);
+    M.boxH(x - bw * 1.12, x + bw * 1.12, z0, z1 + d * 0.02, y1, [y1 + h * 0.12, y1 + h * 0.12, y1 + h * 0.03, y1 + h * 0.03], [TRIM, S.trim], [ROOF, S.pitch], ['nx', 'nz']);
+    return at(M, 0, -(d - md) / 2, () => oneHouse(M, S, w, md, h, { side: -side, bare: true }));
+  },
+};
+const FOR = { test: ['garage', 'ell', 'shop'], docs: ['porch', 'dormers', 'bay'] };
+
+// the front slope of a house's roof: y and z a share of the way up it (0: the eaves, 1: the ridge)
+function onRoof(M, S, w, d, h, build) {
+  const rise = planRoof(S.roof, w, d, h, 0.5), u = Math.min(w, d), up = S.roof === 'mansard' ? 0.74 : 1, inn = S.roof === 'mansard' ? u * 0.14 : d / 2;
+  build(k => h - rise + rise * up * k + u * 0.012, k => d / 2 - inn * k + u * 0.012);
+}
+function dormer(M, S, x, r, y0, y1, zf, zb) {
+  M.box(x - r, x + r, y0, y1, zb, zf, [WALL, S.trim], null, ['nx', 'nz', 'top']);
+  gable(M, x, (zf + zb) / 2, r * 2, zf - zb, y1, r * 0.8, r * 0.15, 'z', S.pitch, WALL, S.trim);
+  M.quad([x - r * 0.6, y0 + (y1 - y0) * 0.25, zf + 0.004], [x + r * 0.6, y0 + (y1 - y0) * 0.25, zf + 0.004], [x + r * 0.6, y1, zf + 0.004], [x - r * 0.6, y1, zf + 0.004], WIN, S.pick('glass', 1));
+}
+
+// a terrace: n houses wall to wall under the one roof (canal houses: a stepped gable each), each its own
+// shade, with its own door; the tests' are a mews, garages below and rooms above
+function houseRow(M, S, w, d, h, n, use) {
+  const canal = S.style === 'python' && S.roof === 'gable', p = w / n, u = Math.min(p, d), e = u * 0.04, z = d / 2;
+  const rise = S.roof === 'flat' ? 0 : canal ? Math.min(p * 0.7, h * 0.36) : planRoof(S.roof, w, d, h, 0.4), wallH = h - rise, two = wallH > u * 0.75;
+  const wall = S.era === 'new' ? S.solid : S.wall, mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+  const shades = S.pool || (canal ? [S.pick('brick', 0), S.pick('brick', 2), S.pick('brick', 1), S.trim] : [wall, mix(wall, S.trim, 0.5), wall.map(v => v * 0.72), mix(wall, S.white, 0.5)]);
+  const from = Math.floor(S.rng() * shades.length), hue = k => shades[(from + k) % shades.length], red = rgb(S.P.accent[1]);
+  M.box(-w / 2, w / 2, 0, wallH, -z, z, [WALL, hue(n - 1)], null, ['top', 'pz']);
+  for (let k = 0; k < n; k++) {
+    const x0 = -w / 2 + k * p, x1 = x0 + p, x = x0 + p / 2, g = { x0, x1, z0: -z, z1: z, u };
+    M.quad([x0, 0, z], [x1, 0, z], [x1, wallH, z], [x0, wallH, z], WALL, hue(k));
+    const mid = two ? wallH * 0.5 : wallH * 0.72;
+    if (use === 'test') rollerDoor(M, S, x - p * 0.34, x + p * 0.34, 0, mid * 0.86, z + e * 0.3);
+    else {
+      put(M, g, 0, x0 + p * 0.12, x0 + p * 0.36, 0, mid * 0.88, e * 0.3, TRIM, k % 3 === 1 ? S.steel : red);
+      put(M, g, 0, x0 + p * 0.48, x0 + p * 0.88, mid * 0.3, mid * 0.86, e * 0.3, GLASS, S.win);
+    }
+    if (two) for (const c of [0.28, 0.72]) put(M, g, 0, x0 + p * (c - 0.12), x0 + p * (c + 0.12), mid + (wallH - mid) * 0.25, mid + (wallH - mid) * 0.8, e * 0.3, GLASS, S.win);
+    if (canal) {
+      gable(M, x, 0, p, d, wallH, rise * 0.9, e, 'z', S.pitch, WALL, hue(k));
+      steppedGable(M, x, z + e, p * 0.98, wallH, rise, e * 1.4, hue(k), S.trim, 3);
+    } else if (S.roof === 'gable' && k % 2 === 0 && n > 1) { // a chimney on the wall between two
+      const cs = u * 0.09;
+      M.box(x1 - cs, x1 + cs, wallH + rise * 0.5, h + cs * 1.6, -cs, cs, [WALL, rgb(S.P.brick[1])], [TRIM, S.trim], ['nx', 'nz']);
+    }
+  }
+  if (two) windows(M, { x0: w / 2, x1: w / 2, z0: -z, z1: z, u }, { ya: 0, yb: wallH, n: 2, bay: d, maxC: 1, ww: 0.3, wh: 0.45, col: S.win, off: e * 0.3, only: 1 });
+  if (canal) return { cx: 0, cz: 0, w: u * 0.2, d: u * 0.2, y: h, ex: 0, flat: false };
+  return roofOn(M, S, { cx: 0, cz: 0, w, d, y: wallH, ex: e * 1.4, flat: true }, S.roof, rise, 'x');
+}
+
+function buildHouse(M, S) {
+  const { use, row } = S.spec;
+  if (!FOR[use]) return oneHouse(M, S, S.w, S.d, S.h);
+  // (its front is the longer side, whichever of the two that can be seen it is)
+  const turned = S.d > S.w, w = turned ? S.d : S.w, d = turned ? S.w : S.d;
+  M.swap = turned;
+  const T = row > 1 ? houseRow(M, S, w, d, S.h, row, use) : HOMES[FOR[use][Math.floor(S.rng() * 3)]](M, S, w, d, S.h, S.rng() < 0.5 ? -1 : 1);
+  M.swap = false;
+  return turned ? { ...T, cx: T.cz, cz: T.cx, w: T.d, d: T.w } : T;
 }
 
 function buildShed(M, S) {
@@ -1346,12 +1625,13 @@ function buildFrame(M, S) {
 function houseStyle(M, S, k) {
   const { w, d, u, ph, wallH, dx } = k, g = rectG(0, 0, w, d), off = Math.max(u * 0.012, 0.004);
   const y0 = ph + (wallH - ph) * 0.35, y1 = ph + (wallH - ph) * 0.8, ww = Math.min(w * 0.15, u * 0.15);
-  const framed = S.style === 'python' || S.style === 'ruby' || S.style === 'js' || S.style === 'java';
+  const framed = ['python', 'ruby', 'js', 'java', 'dart', 'lua'].includes(S.style);
   const wc = S.style === 'js' ? S.pick('accent', 0) : S.win;
-  if (S.era !== 'new') {
+  if (S.era !== 'new' && !k.big) {
     if (framed) put(M, g, 0, -dx - ww * 1.3, -dx + ww * 1.3, y0 - (y1 - y0) * 0.15, y1 + (y1 - y0) * 0.15, off * 0.5, TRIM, S.trim);
     put(M, g, 0, -dx - ww, -dx + ww, y0, y1, off, GLASS, wc);
   }
+  if (k.blind) return;
   if (framed) put(M, g, 1, -ww * 1.3, ww * 1.3, y0 - (y1 - y0) * 0.15, y1 + (y1 - y0) * 0.15, off * 0.5, TRIM, S.trim);
   put(M, g, 1, -ww, ww, y0, y1, off, GLASS, wc);
 }
@@ -2374,8 +2654,13 @@ export function buildingGeometry(spec = {}) {
   if (sr && !ROOFS.includes(spec.roof)) { const v = sr[form] ?? sr._; if (v && v !== 'default') S.roof = v; }
   S.needsDeck = !!(props.tank || props.ac || props.crane);
   const M = new Builder();
-  const T = BUILDERS[form](M, S);
-  if (T) addProps(M, S, T);
+  const build = () => { const T = BUILDERS[form](M, S); if (T) addProps(M, S, T); };
+  if (spec.shops === undefined) build();
+  else { // (it stands back a little, or its shops would be in the road)
+    const out = S.u * 0.11;
+    S.w -= out; S.d -= out; S.u -= out;
+    at(M, -out / 2, -out / 2, () => { build(); shopFronts(M, S, spec.shops, out); });
+  }
   if (form === 'site' && props.works) lightSite(M, S);
   return M.geometry();
 }

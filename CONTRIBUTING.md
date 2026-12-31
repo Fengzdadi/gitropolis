@@ -73,6 +73,8 @@ If your change is meant to move a repo, run `npm test -- --update`, read the sna
 
 `test/layout.mjs` plans every snapshot city as each kind of city, with the deleted files the page would add, and checks that they get lots of their own and take nothing from the files that are there: no deleted README becomes the city hall, no landmark moves, no district named only for deleted files. A planner change that fails it is handing a deleted file something only a living one should have.
 
+`test/buildings.mjs` puts up every form in every language's style, every kind of house and the shops and rooftops of the bigger blocks on a few shapes of lot, and checks that each is whole, stays on its lot and isn't too many triangles.
+
 `test/people.mjs` checks that a film's name signs stay clear of each other, of the districts' signs and of the title, and that everyone in the crowd carries what goes with what they did. `test/specials.mjs` gives every one of the cities' own titles its mark, and one short of it: a title added there needs its line in the test.
 
 Then `test/history.mjs` builds a few small repos on the spot (merges, moves git doesn't pair, deleted files, a history read only in part) and checks what the scanner makes of each file's birth and of the files deleted along the way. A change to how the scanner reads history should add a case there. `test/naming.mjs` checks which of Claude's names for a year the hosted site would use; it never asks for one.

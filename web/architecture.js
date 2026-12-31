@@ -13,7 +13,7 @@ const ROOF_BY_CITY = { farm: 'gable', port: 'flat', paris: 'mansard', smalltown:
 // kinds of page → campus buildings
 const PAGE_FORM = { guide: 'college', page: 'college', i18n: 'college', index: 'chapel', api: 'hall', blog: 'house' };
 const INFRA_FORM = { k8s: 'containers', yaml: 'containers', chart: 'warehouse', values: 'warehouse', kustomize: 'warehouse', ansible: 'warehouse', jsonnet: 'tanks', nix: 'tanks', tmpl: 'shed' };
-const STYLE_BY_LANG = { rs: 'rust', c: 'c', cpp: 'cpp', go: 'go', py: 'python', js: 'js', ts: 'ts', java: 'java', kt: 'java', rb: 'ruby', php: 'php', sh: 'shell' };
+const STYLE_BY_LANG = { rs: 'rust', c: 'c', cpp: 'cpp', go: 'go', py: 'python', js: 'js', ts: 'ts', java: 'java', kt: 'java', rb: 'ruby', php: 'php', sh: 'shell', dart: 'dart', swift: 'swift', lua: 'lua', cs: 'csharp' };
 const CODE = new Set(Object.keys(STYLE_BY_LANG));
 
 // district paint: language picks the material, the district picks the colour it's painted, so each
@@ -21,6 +21,8 @@ const CODE = new Set(Object.keys(STYLE_BY_LANG));
 const ROOF_PAINT = ['#b5523b', '#3f5f7a', '#4f7a3a', '#c9902f', '#6e4a6e', '#2f7a72', '#8a3b30', '#4a4458'];
 const WALL_PAINT = ['#f2e3c6', '#cfe0ea', '#d6ebd3', '#f4e2a1', '#d9d4ea', '#f0cfcf', '#e6d2b5', '#f2efe9'];
 const DISTRICT_RE = /^(packages|apps|libs|crates|modules|plugins|services|projects)\/[^/]+/;
+const ROW = 6; // the most houses in a row
+const FINE = 3000; // how many buildings have their roofs and street fronts done
 const districtKey = p => (DISTRICT_RE.exec(p) || [p.includes('/') ? p.split('/')[0] : '·'])[0];
 
 export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites: placed, towers = null, founders = null, t01 }) {
@@ -82,6 +84,8 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites:
   const town = kind === 'smalltown';
   const deploys = live.filter(i => files[i].a?.r === 'deploy').sort((a, b) => files[b].loc - files[a].loc);
 
+  // (in a city of tens of thousands, the biggest few thousand: there's no seeing it on the others)
+  const grand = new Set([...live].sort((a, b) => files[b].loc - files[a].loc).slice(0, FINE)), latest = files.reduce((t, f) => Math.max(t, f.last), 0);
   return files.map((f, i) => {
     const b = B[i], a = f.a || {};
     let role = a.r || (f.lang === 'cfg' ? 'manifest' : 'source'), pageKind = a.k;
@@ -191,8 +195,15 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites:
     if (form === 'cathedral') h = Math.max(b.h * 0.8, unit * 1.3);
     if (form === 'ruin') h *= 0.6;
     if (form === 'site' && kind !== 'shenzhen') h *= 0.35; // (there, the planner has made them low already)
+    // a house says what it's for, and a big test or doc is a row of them, not one long one
+    const use = form === 'house' && (role === 'test' || role === 'docs') ? role : undefined;
+    const row = use && Math.min(ROW, Math.floor(Math.max(b.w, b.d) / Math.max(Math.min(b.w, b.d) * 0.75, unit)));
+    // the towers and blocks source is in: what's on the roof, and what's open in the street
+    const fine = grand.has(i) && ['slab', 'tower', 'setback', 'podium'].includes(form);
+    const shops = fine ? Math.min(4, Math.round(Math.log2(1 + (a.x || 0)))) : undefined;
+    const top = fine ? { units: Math.min(4, Math.round(Math.log2(1 + (a.f || 0)) / 1.6)), garden: latest - f.last > 365 * 86400, solar: era === 'new' && i % 3 === 0 } : undefined;
     return {
-      w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
+      use, row, shops, top, w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
       // a small town's clock tower is old stone whatever the code is written in
       // prose has no vernacular: the campus is built in plain collegiate stone and brick
       style: (town && hub) || role === 'page' || form === 'library' ? 'default' : STYLE_BY_LANG[f.lang] || cityStyle,
@@ -377,7 +388,7 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
           vec2 on = (projectionMatrix * modelViewMatrix * vec4(transformed, 1.0)).xy * 0.5 + 0.5;
           vUp = step(fract(aId * 0.61803 + 0.3), uLamps) * (0.501 + nightAt(on) - (0.4 + 0.55 * fract(aId * 0.7548)));
           // (the red lamp at the end of a crane is on all night, whoever's up)
-          if (part > 8.5) vUp = 0.501 + nightAt(on) - 0.5;
+          if (part > 8.5 && part < 9.5) vUp = 0.501 + nightAt(on) - 0.5;
           vFoot = transformed.y - texelFetch(tMeta, cell, 0).x;
         }`);
     sh.fragmentShader = sh.fragmentShader
