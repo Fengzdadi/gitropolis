@@ -22,6 +22,7 @@ const ROOF_PAINT = ['#b5523b', '#3f5f7a', '#4f7a3a', '#c9902f', '#6e4a6e', '#2f7
 const WALL_PAINT = ['#f2e3c6', '#cfe0ea', '#d6ebd3', '#f4e2a1', '#d9d4ea', '#f0cfcf', '#e6d2b5', '#f2efe9'];
 const DISTRICT_RE = /^(packages|apps|libs|crates|modules|plugins|services|projects)\/[^/]+/;
 const ROW = 6; // the most houses in a row
+const LONG = 150, ESCAPES = new Set(['slab', 'tower', 'setback', 'podium', 'mega', 'factory', 'hotel']); // how long a function has a fire escape, and on what
 const FINE = 3000; // how many buildings have their roofs and street fronts done
 const districtKey = p => (DISTRICT_RE.exec(p) || [p.includes('/') ? p.split('/')[0] : '·'])[0];
 
@@ -209,8 +210,11 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites:
     // how far along a building site is: by how much of its file there is so far, against the rest of the
     // source here, and a stage further if it's been back to (most new files haven't)
     const stage = form === 'site' ? Math.min(2, (f.loc < medSource * 0.5 ? 0 : f.loc < medSource * 1.5 ? 1 : 2) + (f.churn > 1 ? 1 : 0)) : undefined;
+    // a function too long to follow has a fire escape up the wall: the longer it is, the higher (150
+    // lines a third of the way, 1200 to the top)
+    const escape = role === 'source' && a.lf >= LONG && ESCAPES.has(form) ? Math.min(1, 0.35 + 0.65 * Math.log2(a.lf / LONG) / 3) : undefined;
     return {
-      stage, use, row, shops, top, hues: form === 'studio' ? Math.min(6, Math.max(2, Math.round(Math.log2(1 + f.loc)))) : undefined, w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
+      escape, stage, use, row, shops, top, hues: form === 'studio' ? Math.min(6, Math.max(2, Math.round(Math.log2(1 + f.loc)))) : undefined, w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
       // a small town's clock tower is old stone whatever the code is written in
       // prose has no vernacular: the campus is built in plain collegiate stone and brick
       style: (town && hub) || role === 'page' || form === 'library' ? 'default' : STYLE_BY_LANG[f.lang] || cityStyle,
@@ -250,7 +254,7 @@ export const MOVE = { clear: 0.5, over: 2, fly: 1 };
 // one merged mesh for the whole city; a per-vertex building id, and each building's base height,
 // birth and death time, let a shader grow every building from the ground when the timeline reaches
 // it (and take a deleted file's back down when it goes)
-export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, unit, heat, focus, glow = null, castShadow = true }) {
+export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, unit, heat, focus, glow = null, bridges = [], castShadow = true }) {
   // a big repo is ~1M triangles, so the float geometry is never gathered in one place: each building
   // is packed as soon as it's built (colour and normals as bytes: palette art doesn't need floats) and
   // its float copy dropped, then the pieces are joined one attribute at a time, letting go of each
@@ -258,12 +262,8 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
   const toBytes = (a, Type, scale) => { const out = new Type(a.length); for (let k = 0; k < a.length; k++) out[k] = Math.round(a[k] * scale); return out; };
   const pieces = [];
   let count = 0;
-  specs.forEach((spec, i) => {
-    if (B[i].w < 0.01) return;
-    let g = buildingGeometry(spec);
-    if (g.index) g = g.toNonIndexed();
-    if (spec.tint) paint(g, spec.tint);
-    g.rotateY(B[i].rot || 0).translate(B[i].x, B[i].y, B[i].z);
+  // g: part of building i, where it stands in the city
+  const add = (i, g) => {
     const a = g.attributes, n = a.position.count;
     // the shader stands a vertex at base + (y - base) × grow, which in floats isn't quite y when grow
     // is 1 and the base isn't 0. Store what it comes to, so a grown building is the same to the last
@@ -277,7 +277,16 @@ export function buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, 
       part: a.part ? Uint8Array.from(a.part.array) : new Uint8Array(n),
     });
     count += n;
+  };
+  specs.forEach((spec, i) => {
+    if (B[i].w < 0.01) return;
+    let g = buildingGeometry(spec);
+    if (g.index) g = g.toNonIndexed();
+    if (spec.tint) paint(g, spec.tint);
+    add(i, g.rotateY(B[i].rot || 0).translate(B[i].x, B[i].y, B[i].z));
   });
+  // (a bridge is part of the later of its two buildings: it goes up with that one, and is lit with it)
+  for (const [i, g] of bridges) add(i, g);
   // a city with nothing to build (no recognised files) still gets a valid, empty mesh
   const geo = new THREE.BufferGeometry();
   const join = (name, Type, size, normalized) => {

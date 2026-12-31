@@ -210,6 +210,8 @@ Some repos also get a condition on top of their plan. A repo with no recent comm
 | Materials and roof | the language: Rust, Go, Python, TypeScript, Swift, C# and others each build in their own vernacular |
 | Shops at street level | what the file exports: the more, the more shops; one that exports nothing only has a door |
 | Rooftops | air conditioning for its functions, and a garden where nobody has changed the file for a year |
+| Fire escape | a function of 150 lines or more: the longer it is, the higher the stairs go |
+| Footbridge | two files that import each other, where they stand next door or across the street |
 | District colour | the directory; a neighbourhood is painted as one |
 | Signpost | a folder's name, planted in the middle of its district |
 | The tallest spire | the most-imported file |

@@ -5,8 +5,9 @@
 //   chip      — the easter egg: a circuit board, its parts from chip.js (passed in as ctx.chip)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildingGeometry, sampanGeometry, shipGeometry } from './buildings.js';
+import { buildingGeometry, footbridgeGeometry, sampanGeometry, shipGeometry } from './buildings.js';
 import { buildingSpecs, buildCityMesh } from './architecture.js';
+import { planFootbridges } from './footbridges.js';
 import { addGroundDetail, addGrowth, LAND_LEAD, LAND_RISE, landOpens } from './surfaces.js';
 import { buildStreets, buildTraffic } from './streets.js';
 import { timed } from './perf.js';
@@ -492,7 +493,8 @@ export function buildStudio(ctx) {
   // pixel style: real architecture per file; the box mesh stays as an invisible picking proxy
   let cityMesh = null;
   if (specs) {
-    cityMesh = timed('building geometry + merge', () => buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, unit, heat, focus: focusAttr, glow: ctx.glowAttr }));
+    const bridges = timed('footbridges', () => planFootbridges({ files, B, specs, unit }).map(b => [b.b, footbridgeGeometry(b).rotateY(b.rot).translate(b.x, 0, b.z)]));
+    cityMesh = timed('building geometry + merge', () => buildCityMesh({ buildingGeometry, specs, B, files, t01, shared, unit, heat, focus: focusAttr, glow: ctx.glowAttr, bridges }));
     scene.add(cityMesh);
     mesh.material.visible = false;
     mesh.castShadow = false;

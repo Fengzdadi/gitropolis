@@ -16,8 +16,9 @@ register('data:text/javascript,' + encodeURIComponent(`
     const key = Object.keys(map).find(k => spec === k || (k.endsWith('/') && spec.startsWith(k)));
     return key ? { url: new URL((map[key] + spec.slice(key.length)).replace(/^\\//, './'), base).href, shortCircuit: true } : next(spec, ctx);
   }`), pathToFileURL('./'));
-const { buildingGeometry, FORMS, STYLES, ERAS, PARTS } = await import('../web/buildings.js');
+const { buildingGeometry, footbridgeGeometry, FORMS, STYLES, ERAS, PARTS } = await import('../web/buildings.js');
 const { buildingSpecs } = await import('../web/architecture.js');
+const { planFootbridges } = await import('../web/footbridges.js');
 
 const wrong = new Set();
 let built = 0;
@@ -79,6 +80,23 @@ for (const style of ['rust', 'c', 'python', 'js', 'ruby', 'php', 'dart', 'csharp
   }
   if (!wide || wide > 4 * 0.42 || tall > 4 * 0.62) wrong.add(`a ${style} slab, ${era}, ${w}×${d}×${h}: a pane of ${wide.toFixed(1)}×${tall.toFixed(1)}`);
 }
+// a fire escape up every kind of block a long function can be in: it's there, on its lot but for the
+// stairs themselves, no higher than the walls, and higher the longer the function
+for (const style of STYLES) for (const era of ERAS) for (const form of ['slab', 'tower', 'setback', 'podium', 'mega', 'factory', 'hotel']) for (const [w, d, h] of [[6, 5, 12], [4, 9, 20], [12, 4, 6], [5, 5, 3]]) {
+  const plain = { form, style, era, seed: 9, cu: 0.6, w, d, h, ...(['slab', 'tower', 'setback', 'podium'].includes(form) && { shops: 2 }) }, was = look(plain), who = `a ${style} ${form}, ${era}, ${w}×${d}×${h}`;
+  const reach = [0.35, 1].map(escape => {
+    const a = look({ ...plain, escape }), had = new Set();
+    if (!a.whole || a.low < -1e-3) wrong.add(`${who}: not whole with its fire escape`);
+    if (a.out > was.out + 0.13) wrong.add(`${who}: its fire escape is ${(a.out * 100).toFixed(0)}% over its lot`);
+    if (a.tris <= was.tris || a.tris - was.tris > 700) wrong.add(`${who}: ${a.tris - was.tris} triangles of fire escape`);
+    for (let i = 0; i < was.p.length; i += 9) had.add(was.p.slice(i, i + 9).join());
+    let top = 0;
+    for (let i = 0; i < a.p.length; i += 9) if (!had.has(a.p.slice(i, i + 9).join())) top = Math.max(top, a.p[i + 1], a.p[i + 4], a.p[i + 7]);
+    return top / h;
+  });
+  if (reach[1] > 1.1) wrong.add(`${who}: its fire escape goes ${reach[1].toFixed(2)} of the way up`);
+  if (reach[0] > reach[1] || (h >= 12 && reach[0] >= reach[1])) wrong.add(`${who}: a longer function's fire escape is no higher (${reach.map(r => r.toFixed(2))})`);
+}
 // a building site at each stage, in every shape of lot
 for (const stage of [0, 1, 2]) for (const [w, d] of LOTS) for (let seed = 1; seed <= 12; seed++) for (const works of [false, true]) {
   const a = look({ form: 'site', stage, style: 'ts', seed, w, d, h: 5, props: { works } }), who = `a building site, stage ${stage}, ${w}×${d}`;
@@ -115,6 +133,42 @@ for (const [lang, style] of Object.entries(LANGS)) {
   if (s[2].shops !== 0 || s[2].top?.units || !s[2].top?.garden) wrong.add(`a file that keeps to itself: ${JSON.stringify([s[2].shops, s[2].top])}`);
 }
 
+// a long function has a fire escape, higher the longer it is; a long test, or one a line short, hasn't
+{
+  const file = (p, lf, r = 'source') => ({ p, lang: 'ts', loc: 400, imp: [], churn: 1, born: 0, last: 0, s: [], a: { r, x: 0, f: 1, c: 0, lf } });
+  const files = [file('hub', 0), file('short', 149), file('long', 150), file('longer', 600), file('longest', 5000), file('test', 900, 'test')];
+  const s = buildingSpecs({ files, B: files.map(() => ({ x: 0, y: 0, z: 0, w: 1, d: 1, h: 2 })), inDeg: [9, 0, 0, 0, 0, 0], hub: 0, unit: 1, kind: 'la', t01: () => 0 }).map(x => x.escape);
+  if (s[0] || s[1] || s[5] || !(0 < s[2] && s[2] < s[3] && s[3] < s[4] && s[4] === 1)) wrong.add(`fire escapes: ${s}`);
+}
+// two files that import each other have a footbridge where nothing stands between them, from wall to wall
+{
+  const block = (x, z, rot = 0, form = 'slab') => ({ x, y: 0, z, w: 1, d: 1, rot, born: x, form });
+  const joined = (spots, imports) => {
+    const files = spots.map((_, i) => ({ imp: imports.filter(([a]) => a === i).map(([, b]) => b) }));
+    return planFootbridges({ files, B: spots, specs: spots.map(b => ({ form: b.form, h: 3 })), unit: 1 });
+  };
+  const both = [[0, 1], [1, 0]], near = joined([block(0, 0), block(2, 0)], both);
+  if (near.length !== 1 || near[0].a !== 0 || near[0].b !== 1 || Math.abs(near[0].len - 1) > 1e-9 || near[0].x !== 1) wrong.add(`a footbridge next door: ${JSON.stringify(near)}`);
+  if (joined([block(2, 0), block(0, 0)], both)[0]?.b !== 0) wrong.add('a footbridge goes up before both its buildings are there');
+  for (const [what, spots, imports] of [
+    ['only one imports the other', [block(0, 0), block(2, 0)], [[0, 1]]],
+    ['they stand far apart', [block(0, 0), block(9, 0)], both],
+    ['they meet at a corner', [block(0, 0), block(2, 2)], both],
+    ['something stands between', [block(0, 0), block(4, 0), block(2, 0)], both],
+    ['one is a house', [block(0, 0), block(2, 0, 0, 'house')], both],
+  ]) if (joined(spots, imports).length) wrong.add(`a footbridge where ${what}`);
+  // whichever way the city's turned, each end comes to the middle of a building
+  for (const rot of [0, 0.4, 1.2, Math.PI / 2, 2.5, -0.9]) for (const [dx, dz] of [[2, 0], [0, 2], [-2, 0], [0, -2]]) for (const off of [0, 0.3]) {
+    const c = Math.cos(rot), s = Math.sin(rot), spots = [block(0, 0, rot), block(dx * c + dz * s, -dx * s + dz * c, rot + off)], [b] = joined(spots, both);
+    if (!b) { wrong.add(`no footbridge at ${rot}, ${dx},${dz}, turned ${off}`); continue; }
+    const p = footbridgeGeometry(b).rotateY(b.rot).translate(b.x, 0, b.z).attributes.position.array;
+    for (const spot of spots) {
+      let far = Infinity;
+      for (let i = 0; i < p.length; i += 3) far = Math.min(far, Math.hypot(p[i] - spot.x, p[i + 2] - spot.z));
+      if (far > 0.3) wrong.add(`a footbridge at ${rot}, ${dx},${dz}, turned ${off} ends ${far.toFixed(2)} short`);
+    }
+  }
+}
 // a new file's building site is further along the more of it is written, and once it's been back to
 {
   const file = (p, loc, churn, s) => ({ p, lang: 'js', loc, imp: [], churn, born: s ? 9 : 0, last: 9, s: s ? ['new'] : [], a: { r: 'source', x: 0, f: 0, c: 0 } });

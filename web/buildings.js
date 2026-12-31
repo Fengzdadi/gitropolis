@@ -208,6 +208,7 @@ function makeStyle(spec, rng) {
 // usable top rect so roofs/props/upper tiers can sit on it.
 //   o: cx cz w d y0 y1, ground (base storey), wallPart/wallCol, top, fins
 function block(M, S, o) {
+  S.walls?.push(o);
   if (S.style !== 'default') return styleBlock(M, S, o);
   const { cx, cz, w, d, y0, y1 } = o;
   const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
@@ -985,6 +986,35 @@ function shopFronts(M, S, n, out) {
   }));
 }
 
+// A fire escape up the front, where the sun is, for a file with a very long function in it. spec.escape: how
+// much of the wall it climbs (0..1), the longer the function the more. S.walls: the walls the form put up,
+// from the ground (see block), so on a stepped tower it goes up a step, over the terrace and on
+function fireEscape(M, S, share) {
+  const walls = S.walls.filter(o => o.d > S.u * 0.4 && o.w > S.u * 0.4), roof = walls.reduce((y, o) => Math.max(y, o.y1), 0);
+  const floor = Math.min(S.spec.cu ? S.spec.cu * 3.4 : S.u * 0.4, roof * share / 2), top = Math.min(roof * share, roof - floor * 0.25), deep = S.u * 0.11, t = floor * 0.09;
+  const [r, , b] = S.walls[0].wall ?? S.wall, iron = [TRIM, S.pick('accent', r > b * 2.2 ? 0 : 1)]; // (red, or yellow on brick)
+  M.swap = true; // (drawn up the +x side, and turned)
+  let side = 1, from = null; // where the next flight goes up from: [x, y], and at which end
+  for (const o of walls) {
+    const high = Math.min(o.y1, top) - o.y0;
+    if (o.y1 - o.y0 < floor * 0.5) continue; // (a plinth: it's a step up)
+    if (high < floor * 0.5) break;
+    const n = clamp(Math.round(high / floor), 1, 8), step = high / n, x = o.cz + o.d / 2, out = x + deep, L = Math.min(o.w * 0.36, floor * 0.95);
+    if (o.y0) from = [x + deep * 0.6, o.y0]; // (off the terrace)
+    for (let k = 1; k <= n; k++) {
+      const y = o.y0 + step * k - step * 0.15, z = s => o.cx + L * s;
+      M.box(x, out, y - t, y, z(-1), z(1), iron, iron, ['nx', 'nz']);
+      M.box(out - t * 0.5, out, y + floor * 0.3, y + floor * 0.3 + t * 0.8, z(-1), z(1), iron, iron, ['nx', 'nz']);
+      for (const s of [-1, 1]) M.box(out - t * 0.6, out, y, y + floor * 0.3, z(s) - (s > 0 ? t * 0.6 : 0), z(s) + (s < 0 ? t * 0.6 : 0), iron, null, ['nx', 'nz', 'top']);
+      if (from) M.strut([from[0], from[1], z(side * 0.85)], [x + deep * 0.6, y, z(-side * 0.85)], t * 1.3, ...iron);
+      else M.box(out - t, out, floor * 0.25, y, z(-0.85), z(-0.85) + t, iron, null, ['nx', 'nz', 'top']); // the ladder that drops to the street
+      if (from) side = -side;
+      from = [x + deep * 0.6, y];
+    }
+  }
+  M.swap = false;
+}
+
 // ------------------------------------------------------------ forms
 function buildSlab(M, S) {
   const rt = S.roof, rise = planRoof(rt, S.w, S.d, S.h, 0.25);
@@ -1295,6 +1325,7 @@ function buildShed(M, S) {
   const lh = wallH * 0.32;
   M.box(-w / 2 - e * 0.5, w / 2 + e * 0.5, 0, lh, -d / 2 - e * 0.5, d / 2 + e * 0.5, [POD, low], [TRIM, S.trim]);
   M.box(-w / 2, w / 2, lh, wallH, -d / 2, d / 2, [WALL, up], saw ? null : [ROOF, S.flat], saw ? ['top'] : []);
+  S.walls?.push({ cx: 0, cz: 0, w, d, y0: 0, y1: wallH });
   // roller doors
   const dk = S.dark;
   const dw = Math.min(W * 0.3, wallH * 1.3), dxs = (S.rng() < 0.5 ? -1 : 1) * w * 0.18;
@@ -1559,6 +1590,7 @@ function buildHotel(M, S) {
   const { w, d, h, u, rng } = S;
   const white = rgb('#f4efe6'), glass = rgb(S.P.glass[1]), [c1] = fun(rng), e = u * 0.06;
   const floors = clamp(Math.round(h / (u * 0.3)), 2, 30), fh = h / floors;
+  S.walls?.push({ cx: 0, cz: 0, w, d: d + e * 2, y0: 0, y1: h, wall: white });
   M.box(-w / 2, w / 2, 0, h, -d / 2, d / 2, [WALL, white], [ROOF, rgb('#e2dbcf')]);
   for (let k = 1; k < floors; k++) { // balconies: a slab and a glass rail on the two faces towards the sea
     const y = k * fh;
@@ -2763,6 +2795,20 @@ const DEFAULT_ROOF = {
 const FORCE_ERA = { ruin: 'old', site: 'mid' };
 
 // ------------------------------------------------------------ public API
+// a footbridge (see footbridges.js), along x with its middle at 0: a glazed passage on a deck, with a roof.
+export function footbridgeGeometry({ y, h, len, wide, into }) {
+  const M = new Builder(), x0 = -len / 2 - into[0], x1 = len / 2 + into[1], z = wide / 2, t = h * 0.2, deck = [TRIM, rgb(PALETTE.concrete[3])], glass = [GLASS, rgb(PALETTE.glass[3])], roof = rgb(PALETTE.accent[1]);
+  M.box(x0, x1, y, y + t, -z, z, deck, null, ['px', 'nx', 'top']);
+  M.quad([x0, y, -z], [x1, y, -z], [x1, y, z], [x0, y, z], ...deck);
+  M.box(x0, x1, y + t, y + h - t, -z * 0.86, z * 0.86, glass, null, ['px', 'nx', 'top']);
+  M.box(x0, x1, y + h - t, y + h, -z, z, deck, [ROOF, roof], ['px', 'nx']);
+  for (let k = 1, n = Math.max(1, Math.round(len / h)); k < n; k++) { // the posts between the panes
+    const px = len * (k / n - 0.5);
+    M.box(px - t * 0.3, px + t * 0.3, y + t, y + h - t, -z * 0.94, z * 0.94, deck, null, ['top']);
+  }
+  return M.geometry();
+}
+
 export function buildingGeometry(spec = {}) {
   const form = BUILDERS[spec.form] ? spec.form : 'slab';
   const rng = mulberry32((spec.seed | 0) * 2654435761 + 12345);
@@ -2776,7 +2822,8 @@ export function buildingGeometry(spec = {}) {
   if (sr && !ROOFS.includes(spec.roof)) { const v = sr[form] ?? sr._; if (v && v !== 'default') S.roof = v; }
   S.needsDeck = !!(props.tank || props.ac || props.crane);
   const M = new Builder();
-  const build = () => { const T = BUILDERS[form](M, S); if (T) addProps(M, S, T); };
+  if (spec.escape) S.walls = [];
+  const build = () => { const T = BUILDERS[form](M, S); if (T) addProps(M, S, T); if (S.walls?.length) fireEscape(M, S, spec.escape); };
   if (spec.shops === undefined) build();
   else { // (it stands back a little, or its shops would be in the road)
     const out = S.u * 0.11;
