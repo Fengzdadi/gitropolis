@@ -121,7 +121,7 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
   const colors = { block: S.plate, park: S.park, plaza: S.plaza, lawn: S.lawn, yard: S.yard, beach: S.sand, earth: S.earth };
   // terraces (a mountain city): rock cliffs up to each terrace, its surface laid on top
   const raised = layout.blocks.filter(b => b.h > 0);
-  if (raised.length) add(slabEach(raised.map(b => [b.poly, landTop, b.h, opensAt(b)])), S.cliff || S.plate);
+  if (raised.length) add(slabEach(raised.map(b => [b.poly, landTop, b.h, opensAt(b)])), S.cliff || S.plate, 'rock');
   // farm fields: each its own crop colour, furrows running one way or the other
   const crops = new Map();
   for (const b of layout.blocks) if (b.type === 'crop') { const k = b.color + '|' + b.rows; if (!crops.has(k)) crops.set(k, []); crops.get(k).push(b); }

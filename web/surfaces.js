@@ -13,7 +13,7 @@ export const landOpens = born => born * 0.97 - LAND_LEAD;
 export const LAND_RISE = 0.015, LAND_SPREAD = 0.025;
 
 const COMMON = /* glsl */`
-  uniform float uTime, uWave, uPx, uPaved;
+  uniform float uTime, uWave, uPx, uPaved, uUnit;
   varying vec3 vSurfWP, vSurfN;
   float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   // world size of n art pixels, snapped to a power of two
@@ -34,6 +34,8 @@ const COMMON = /* glsl */`
 const FACADE = /* glsl */`
   vec3 sN = normalize(vSurfN);
   vec3 col = diffuseColor.rgb;
+  // what there's only room for close up: 0 with the whole of a big city in view, 1 with a street of it
+  float near = 1.0 - smoothstep(0.03, 0.055, uPx / uUnit);
   if (vSurfPart < 0.5 || abs(vSurfPart - 5.0) < 0.5) {
     if (abs(sN.y) < 0.5) {
       vec2 f = sFacade(vSurfWP, sN);
@@ -68,6 +70,13 @@ const FACADE = /* glsl */`
     vec2 g = fract(m);
     float mull = max(step(g.x, 0.2), step(g.y, 0.17));
     col = mix(col, col * 1.4 + vec3(0.1, 0.12, 0.14), band * 0.55);
+    // (close up there are floors, and rooms a few panes wide: here the blinds are half down, there it's
+    // dark inside. Pane by pane it would only be static)
+    if (near > 0.0 && vSurfPart < 3.5 && abs(sN.y) < 0.5) {
+      float floor_ = floor(m.y / 3.0), room = sHash(vec2(floor(m.x / 4.0 + sHash(vec2(floor_, 5.0)) * 4.0), floor_)), up = fract(m.y / 3.0);
+      vec3 in_ = room < 0.07 ? mix(col, col * 0.5 + vec3(0.30, 0.29, 0.25), 0.7 * step(0.34, up)) : room > 0.9 ? col * 0.76 : col;
+      col = mix(col, up < 0.09 ? col * 0.6 : in_, near * sFade(m));
+    }
     col = mix(col, col * 0.55, mull * sFade(m));
     // by night, where someone's up (vUp), most of the panes have a light on, some brighter than others
     if (vUp > 0.5 && abs(sN.y) < 0.5) {
@@ -85,10 +94,19 @@ const FACADE = /* glsl */`
       float fade = sFade(b);
       col = mix(col, col * 0.72, step(g.y, 0.34) * fade);
       col = mix(col, col * 0.85, step(g.x, 0.25) * fade);
+      // (close up, a tile here and there is darker than the rest)
+      col *= 1.0 - near * fade * step(sHash(floor(b) + 4.1), 0.07) * 0.18;
     } else if (sN.y >= 0.97) {
       // flat roof: gravel
       col = mix(col, col * 0.84, step(0.85, sHash(floor(vSurfWP.xz / P(2.0)))));
+      // (and close up the seams between its sheets)
+      vec2 s = vSurfWP.xz / vec2(P(14.0), P(28.0));
+      col = mix(col, col * 0.8, near * max(step(fract(s.x), 0.08), step(fract(s.y), 0.04)) * sFade(s));
     }
+  } else if (vSurfPart > 9.5) {
+    // an awning: stripes down it, whichever way it faces
+    float s = (sN.x > sN.z ? vSurfWP.z : vSurfWP.x) / P(5.0);
+    col = mix(col, vec3(0.90, 0.86, 0.78), step(0.5, fract(s)) * sFade(vec2(s)));
   }
   // Work on the building (the year in review's, on the last page of a year of renovation): scaffolding goes
   // up it and a tarpaulin over the roof (all there is to see of a low house), they stay a while, and it all
@@ -148,6 +166,22 @@ const GROUND = {
     vec2 rut = vec2(vSurfWP.x + vSurfWP.z * 0.6, vSurfWP.z) / P(18.0);
     float track = step(fract(rut.x), 0.09) + step(fract(rut.x + 0.22), 0.09);
     diffuseColor.rgb *= 1.0 + step(0.9, clod) * 0.16 - step(clod, 0.08) * 0.2 - track * 0.2 * step(0.35, sHash(vec2(floor(rut.x), floor(rut.y))));`,
+  // a cliff: beds of rock, lighter and darker, split here and there, with a little green on the ledges
+  rock: /* glsl */`
+    vec3 rN = normalize(vSurfN);
+    if (abs(rN.y) < 0.5) {
+      vec2 f = sFacade(vSurfWP, rN);
+      // (each bed's edge is ragged, and no two are as thick)
+      float rag = (sHash(vec2(floor(f.x / P(6.0)), 1.0)) - 0.5) * P(3.0) + (sHash(vec2(floor(f.x / P(30.0)), 2.0)) - 0.5) * P(8.0);
+      float y = (f.y + rag) / P(26.0), bed = floor(y), at = fract(y), cut = 0.35 + 0.4 * sHash(vec2(bed, 8.0));
+      float tone = sHash(vec2(bed * 2.0 + step(cut, at), 3.0));
+      vec3 col = diffuseColor.rgb * (tone < 0.35 ? 0.8 : tone < 0.72 ? 1.0 : 1.2);
+      // (its shadow line comes and goes, or it would be masonry)
+      float edge = step(at, 0.07) * step(0.45, sHash(vec2(floor(f.x / P(24.0)), bed)));
+      col *= 1.0 - 0.3 * edge;
+      float tuft = step(0.86, sHash(vec2(floor(f.x / P(4.0)), bed))) * step(0.07, at) * step(at, 0.07 + 0.12 * sHash(vec2(floor(f.x / P(2.0)), 4.0)));
+      diffuseColor.rgb = mix(col, vec3(0.17, 0.32, 0.12), tuft);
+    }`,
   // ploughed rows: a dark furrow every few art pixels, the crop between them a little patchy
   cropx: /* glsl */`
     vec2 c = vSurfWP.xz / vec2(P(3.0), P(2.0));
@@ -189,14 +223,15 @@ const GROUND = {
 };
 
 // add our varyings and uniforms to any built-in material; chains with an existing onBeforeCompile
-function inject(material, { shared, withPart, fragment, key, uniforms = {}, decl = '' }) {
+function inject(material, opts) {
+  const { shared, withPart, fragment, key, uniforms = {}, decl = '' } = opts;
   const prev = material.onBeforeCompile;
   // three.js caches programs by onBeforeCompile's source text, which is the same for every surface kind
   const prevKey = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${prevKey()}|surface:${key}`;
   material.onBeforeCompile = (sh, r) => {
     prev?.call(material, sh, r);
-    Object.assign(sh.uniforms, { uTime: shared.uTime, uWave: shared.uWave, uPx: shared.uPx, uPaved: shared.uPaved }, uniforms);
+    Object.assign(sh.uniforms, { uTime: shared.uTime, uWave: shared.uWave, uPx: shared.uPx, uPaved: shared.uPaved, uUnit: { value: opts.unit || 1 } }, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vSurfWP, vSurfN;${withPart ? '\nattribute float part; varying float vSurfPart;' : ''}`)
       .replace('#include <project_vertex>', `vSurfWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSurfN = normalize(mat3(modelMatrix) * objectNormal);${withPart ? '\nvSurfPart = part;' : ''}\n#include <project_vertex>`);
