@@ -17,6 +17,78 @@ function inside([x, z], poly) {
   return c;
 }
 
+// For every texel of a W by W picture, the way to the nearest one with a label (0, 0 on one; INF where
+// there's none at all): two passes, 8SSEDT-style. Millions of texels, and the page can't draw until it's
+// done, so what's known of a texel stays in locals until all its neighbours have been asked.
+const INF = 30000;
+function nearestTexels(label, W) {
+  const vx = new Int16Array(W * W), vz = new Int16Array(W * W);
+  for (let p = 0; p < W * W; p++) if (label[p] < 0) { vx[p] = INF; vz[p] = INF; }
+  // down the picture, then up it (s = 1, -1): each row from the texel before (in the pass's direction) and
+  // the three in the row before, then back along it from the texel after
+  for (const s of [1, -1]) {
+    const start = s > 0 ? 0 : W - 1, end = s > 0 ? W : -1;
+    for (let j = start; j !== end; j += s) {
+      const row = j * W, prev = j !== start;
+      for (let i = start; i !== end; i += s) {
+        const p = row + i;
+        if (label[p] >= 0) continue;
+        let x = vx[p], z = vz[p], best = x * x + z * z, q, cx, cz, d;
+        if (i !== start) { q = p - s; if (vx[q] !== INF) { cx = vx[q] - s; cz = vz[q]; d = cx * cx + cz * cz; if (d < best) { best = d; x = cx; z = cz; } } }
+        if (prev) {
+          const up = p - s * W;
+          q = up; if (vx[q] !== INF) { cx = vx[q]; cz = vz[q] - s; d = cx * cx + cz * cz; if (d < best) { best = d; x = cx; z = cz; } }
+          if (i !== start) { q = up - s; if (vx[q] !== INF) { cx = vx[q] - s; cz = vz[q] - s; d = cx * cx + cz * cz; if (d < best) { best = d; x = cx; z = cz; } } }
+          if (i !== end - s) { q = up + s; if (vx[q] !== INF) { cx = vx[q] + s; cz = vz[q] - s; d = cx * cx + cz * cz; if (d < best) { best = d; x = cx; z = cz; } } }
+        }
+        vx[p] = x; vz[p] = z;
+      }
+      for (let i = end - 2 * s; i !== start - s; i -= s) {
+        const p = row + i, q = p + s;
+        if (label[p] >= 0 || vx[q] === INF) continue;
+        const cx = vx[q] + s, cz = vz[q];
+        if (cx * cx + cz * cz < vx[p] * vx[p] + vz[p] * vz[p]) { vx[p] = cx; vz[p] = cz; }
+      }
+    }
+  }
+  return { vx, vz };
+}
+
+// The nearest point of these outlines to (x, z): how far, and which way (fx, fz). It's asked of many
+// thousands of places close together, and a coast can have thousands of sides, so the ground is split into
+// squares, and the first question from a square finds the sides that can be the nearest to anywhere in it:
+// those no farther from its middle than the nearest side is, and once across the square more.
+export function nearestEdge(polys, size) {
+  const sides = [];
+  for (const poly of polys) for (let m = 0; m < poly.length; m++) {
+    const a = poly[m], b = poly[(m + 1) % poly.length], ex = b[0] - a[0], ez = b[1] - a[1];
+    sides.push({ x: a[0], z: a[1], ex, ez, L2: ex * ex + ez * ez || 1 });
+  }
+  const squares = new Map(), across = size * Math.SQRT2 * 1.001; // (and a little, for the rounding)
+  const near = (i, j) => {
+    const x = (i + 0.5) * size, z = (j + 0.5) * size;
+    let best = Infinity;
+    const ds = sides.map(s => {
+      const t = Math.max(0, Math.min(1, ((x - s.x) * s.ex + (z - s.z) * s.ez) / s.L2)), d = Math.hypot(s.x + s.ex * t - x, s.z + s.ez * t - z);
+      if (d < best) best = d;
+      return d;
+    });
+    return sides.filter((s, k) => ds[k] <= best + across);
+  };
+  return (x, z) => {
+    const i = Math.floor(x / size), j = Math.floor(z / size), key = i * 1e6 + j;
+    let list = squares.get(key), best = Infinity, fx = 0, fz = 0;
+    if (!list) squares.set(key, list = near(i, j));
+    for (let k = 0; k < list.length; k++) {
+      const s = list[k], t = Math.max(0, Math.min(1, ((x - s.x) * s.ex + (z - s.z) * s.ez) / s.L2));
+      const px = s.x + s.ex * t - x, pz = s.z + s.ez * t - z;
+      if (px * px + pz * pz < best) { best = px * px + pz * pz; fx = px; fz = pz; }
+    }
+    const d = Math.sqrt(best);
+    return { d, fx: fx / (d || 1), fz: fz / (d || 1) };
+  };
+}
+
 export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
   // resolution follows the city's grain: dense cities have narrow alleys that need finer texels
   const x0 = -SIZE * 0.6, S = SIZE * 1.2;
@@ -56,32 +128,9 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
     fill([[b.a[0] + nx, b.a[1] + nz], [b.b[0] + nx, b.b[1] + nz], [b.b[0] - nx, b.b[1] - nz], [b.a[0] - nx, b.a[1] - nz]], p => { wet[p] = 0; });
   }
 
-  // --- vector distance transform (two-pass, 8SSEDT-style): offset from each texel to its nearest block texel
-  const INF = 30000;
-  const vx = new Int16Array(W * W), vz = new Int16Array(W * W);
-  for (let p = 0; p < W * W; p++) if (label[p] < 0) { vx[p] = INF; vz[p] = INF; }
+  // --- vector distance transform: offset from each texel to its nearest block texel
+  const { vx, vz } = nearestTexels(label, W);
   const d2 = p => vx[p] * vx[p] + vz[p] * vz[p];
-  const relax = (p, q, ox, oz) => {
-    if (vx[q] === INF) return;
-    const cx = vx[q] + ox, cz = vz[q] + oz;
-    if (cx * cx + cz * cz < d2(p)) { vx[p] = cx; vz[p] = cz; }
-  };
-  for (let j = 0; j < W; j++) {
-    for (let i = 0; i < W; i++) {
-      const p = j * W + i;
-      if (i > 0) relax(p, p - 1, -1, 0);
-      if (j > 0) { relax(p, p - W, 0, -1); if (i > 0) relax(p, p - W - 1, -1, -1); if (i < W - 1) relax(p, p - W + 1, 1, -1); }
-    }
-    for (let i = W - 2; i >= 0; i--) relax(j * W + i, j * W + i + 1, 1, 0);
-  }
-  for (let j = W - 1; j >= 0; j--) {
-    for (let i = W - 1; i >= 0; i--) {
-      const p = j * W + i;
-      if (i < W - 1) relax(p, p + 1, 1, 0);
-      if (j < W - 1) { relax(p, p + W, 0, 1); if (i < W - 1) relax(p, p + W + 1, 1, 1); if (i > 0) relax(p, p + W - 1, -1, 1); }
-    }
-    for (let i = 1; i < W; i++) relax(j * W + i, j * W + i - 1, -1, 0);
-  }
 
   // --- pack: R = distance in texels; B, A = the street's centre line (below)
   const data = new Uint8Array(W * W * 4);
@@ -173,21 +222,9 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
     }
     shore = next;
   }
-  // the nearest point of a river bank or shore to (x, z): how far, and which way (fx, fz)
+  // the nearest point of a river bank or shore to a place
   const banks = layout.groundIsWater ? [...layout.land, ...layout.shore, ...layout.water] : layout.water;
-  const bank = (x, z) => {
-    let best = Infinity, fx = 0, fz = 0;
-    for (const poly of banks) {
-      for (let m = 0; m < poly.length; m++) {
-        const a = poly[m], b = poly[(m + 1) % poly.length], ex = b[0] - a[0], ez = b[1] - a[1], L2 = ex * ex + ez * ez || 1;
-        const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / L2));
-        const px = a[0] + ex * t - x, pz = a[1] + ez * t - z;
-        if (px * px + pz * pz < best) { best = px * px + pz * pz; fx = px; fz = pz; }
-      }
-    }
-    const d = Math.sqrt(best);
-    return { d, fx: fx / (d || 1), fz: fz / (d || 1) };
-  };
+  const bank = nearestEdge(banks, tex * 24);
   // dashes a little over a quarter of a lot long, a power of two so the shader's pixel sizes divide it
   const dash = 2 ** Math.round(Math.log2(layout.unit * 0.28)), DASH_TURN = 16;
   const along = new Uint8Array(W * W * 2).fill(128);

@@ -4,6 +4,8 @@
 // no deleted README is the city hall, no deleted district keeps its name, and every landmark the city
 // has without them it has with them. Each snapshot city, planned as every kind of city, with as many
 // of its deleted files as the page would ever add (a quarter of its buildings, the latest first).
+// And the streets between the lots (web/streets.js) take a short cut to the nearest river bank and the
+// nearest block: they have to find the same ones as looking at every one there is.
 //
 //   node test/layout.mjs
 import { readFileSync, readdirSync } from 'node:fs';
@@ -26,6 +28,7 @@ register('data:text/javascript,' + encodeURIComponent(`
   }`));
 const { buildLayout, CITY_KINDS } = await import('../web/layouts.js');
 const { buildingSpecs } = await import('../web/architecture.js');
+const { buildStreets, nearestEdge } = await import('../web/streets.js');
 
 // a snapshot keeps files and deleted files by path: back to the scanner's lists
 function city(snap) {
@@ -49,7 +52,36 @@ function plan(data, kind, gone) {
     return { x: l.x, z: l.z, w: l.w * 0.88, d: l.d * 0.88, rot: l.rot, y: l.y || 0, h: Math.max(layout.heights[i], layout.unit * 0.1), born: t01(f.born) };
   });
   const specs = buildingSpecs({ files, B, inDeg, hub, unit: layout.unit, kind, t01 });
-  return { files, layout, specs };
+  return { files, layout, specs, B, inDeg, t01 };
+}
+
+// the nearest side of these outlines, by looking at them all
+function nearest(polys, x, z) {
+  let d2 = Infinity, dx = 0, dz = 0; // (squared: two sides as near as each other must stay so)
+  for (const poly of polys) poly.forEach((a, m) => {
+    const b = poly[(m + 1) % poly.length], ex = b[0] - a[0], ez = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1)));
+    const px = a[0] + ex * t - x, pz = a[1] + ez * t - z;
+    if (px * px + pz * pz < d2) { d2 = px * px + pz * pz; dx = px; dz = pz; }
+  });
+  const d = Math.sqrt(d2);
+  return { d, fx: dx / (d || 1), fz: dz / (d || 1) };
+}
+function banks(say, layout) {
+  const polys = [...layout.land, ...layout.shore, ...layout.water], find = nearestEdge(polys, 12);
+  for (let k = 0; k < 150; k++) {
+    const x = (k * 0.618034 % 1 - 0.5) * 1200, z = (k * 0.754878 % 1 - 0.5) * 1200, a = find(x, z), b = nearest(polys, x, z);
+    if (a.d !== b.d || a.fx !== b.fx || a.fz !== b.fz) return say(`the nearest bank to ${x.toFixed(1)}, ${z.toFixed(1)} is ${b.d} away, not ${a.d}`);
+  }
+}
+function kerbs(say, { files, layout, B, inDeg, t01 }) {
+  const s = buildStreets({ layout, B, files, inDeg, SIZE: 1000, t01 }), { data, width: W } = s.texture.image, polys = layout.blocks.map(b => b.poly);
+  for (let k = 0; k < 400; k++) {
+    const i = Math.floor(k * 0.618034 % 1 * W), j = Math.floor(k * 0.754878 % 1 * W), r = data[(j * W + i) * 4];
+    if (!r || r === 255) continue; // (on a block; too far to say)
+    const d = nearest(polys, s.min.x + (i + 0.5) * s.texel, s.min.y + (j + 0.5) * s.texel).d / s.texel;
+    if (Math.abs(r - d) > 2) return say(`the nearest block to ${i}, ${j} is ${d.toFixed(1)} texels away, not ${r}`); // (a texel's a square, and rounded)
+  }
 }
 
 const LANDMARK = new Set(['cityhall', 'courthouse', 'port', 'airport']);
@@ -70,6 +102,8 @@ for (const name of readdirSync(path.join(HERE, 'snapshots')).filter(f => f.endsW
       if (LANDMARK.has(specs[i].form)) say(`deleted ${files[i].p} is a ${specs[i].form}`);
     }
     for (let i = 0; i < live; i++) if (LANDMARK.has(was.specs[i].form) && specs[i].form !== was.specs[i].form) say(`${files[i].p} was a ${was.specs[i].form}, now a ${specs[i].form}`);
+    if (layout.water.length || layout.groundIsWater) banks(say, layout);
+    if (kind === 'venice' && runs < 40) kerbs(say, now);
     for (const l of layout.labels) if (!data.files.some(f => f.p === l.path || f.p.startsWith(l.path + '/'))) say(`a name for ${l.path}, where only deleted files are`);
   }
 }
