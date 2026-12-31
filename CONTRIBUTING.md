@@ -55,7 +55,9 @@ Filming (`--gif`, `--video`, `--still`, `--card`) also needs Chrome, Chromium, E
 | `web/tune.js` · `web/band.js` | The music of a year in review: the notes, worked out from the repo's counts a step at a time as the pages go by, and the voices that play them. Fetched once a review is open and may be heard |
 | `web/cranes.js` | The tower cranes on the last page of a year when a lot was built (`main.js`'s `lastView` picks what that page shows) |
 | `web/post.js` · `web/share.js` | What's written for whoever posts a city, a year or somebody's buildings, a few ways each; and the panel where it's picked, changed and sent on its way |
+| `web/pace.js` | The clock the page plays a city's growth by: quicker through the quiet stretches, slower through the busy ones |
 | `web/png.js` | Palette PNGs for cards and stills (a quarter of the browser's own PNG) |
+| `web/front-*.webp` | The pictures on gitropolis.dev's front page, from `--still` with `--no-hud` (the big one with its grass cut away). Not in the npm package |
 | `web/vendor/` | three.js, d3-hierarchy, gifenc and mp4-muxer, vendored unmodified |
 | `deploy/cloudflare/` | The hosted site at gitropolis.dev |
 

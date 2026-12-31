@@ -21,7 +21,8 @@ import { titlesOf } from './titles.js';
 import { nth } from './nth.js';
 import { crowdOf, learn, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 import { canvasPNG } from './png.js';
-import { LANG, tr, CITY_PHRASE, CITY_PHRASE_ZH, reasonZh, troubleZh } from './words.js';
+import { beatOf } from './pace.js';
+import { LANG, tr, CITY_PHRASE, CITY_PHRASE_ZH, reasonZh, troubleZh, helpWith } from './words.js';
 
 const params = new URLSearchParams(location.search);
 // when filming, any error on the page goes straight back to the CLI (rather than a silent 90s wait);
@@ -61,8 +62,9 @@ if (route) stopWaiting = startWaiting(loadingEl, `${tr('surveying', '正在勘�
 // the city was asked for by index.html, while this code was still loading
 const resp = await window.__city;
 const isJSON = (resp.headers.get('content-type') || '').includes('json');
-if (!route && !(resp.ok && isJSON)) {
+if (!resp.ok || (!route && !isJSON)) {
   // no city here: the hosted site's front door
+  stopWaiting();
   loadingEl.style.display = 'none';
   document.getElementById('landing').style.display = 'grid';
   const review = document.getElementById('go-year');
@@ -73,13 +75,17 @@ if (!route && !(resp.ok && isJSON)) {
     const to = pageOf(document.getElementById('repo').value, e.submitter === review);
     if (to) location.href = to; else document.getElementById('repo').focus();
   };
+  if (route) {
+    // a repo was asked for and there's no city of it: why, what to do, and its name to put right or try again
+    const why = isJSON ? (await resp.json().catch(() => ({}))).error : `the server said ${resp.status}`;
+    const said = document.querySelector('#landing .why'), typed = document.getElementById('repo');
+    said.querySelector('b').textContent = tr(why || "couldn't build that city", troubleZh(resp.status, why));
+    said.querySelector('p').innerHTML = helpWith(resp.status);
+    said.hidden = false; document.querySelector('#landing .pitch').hidden = true;
+    typed.value = `${route[1]}/${route[2]}`;
+    if (resp.status === 404 || resp.status === 400) typed.select();
+  }
   await new Promise(() => {}); // nothing more to do on this page
-}
-if (!resp.ok) {
-  const why = isJSON ? (await resp.json()).error : `the server said ${resp.status}`;
-  stopWaiting();
-  loadingEl.textContent = tr(why || "couldn't build that city", troubleZh(resp.status, why));
-  await new Promise(() => {});
 }
 const data = await resp.json();
 globalThis.gc?.();
@@ -1555,9 +1561,11 @@ function setTimeline(v) {
   for (di = LIVE; di < N && comesDown(di) <= v;) di++;
 }
 
+// played, the quiet stretches go by quicker than the busy ones (the strip under the city is still the calendar)
+const beat = beatOf(B.slice(0, LIVE).map(b => b.born), commits.map(c => t01(c[0])));
 function advance(dt) {
   if (!playing) return;
-  moveTimeline(Math.min(1, shared.uTimeline.value + dt * speed / INTRO_SECONDS));
+  moveTimeline(beat.at(beat.of(shared.uTimeline.value) + dt * speed / INTRO_SECONDS));
   if (shared.uTimeline.value >= 1) { playing = false; syncPlay(); drawTrack(); }
 }
 
