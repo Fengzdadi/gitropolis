@@ -95,7 +95,7 @@ function inPoly(x, z, poly) {
 }
 
 // (what else stands along the kerb is found a place here too, between the trees: spots, see curbside.js)
-export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
+export function buildTrees({ layout, B, streets, unit, plateStep, shared, country }) {
   const kind = layout.kind;
   // keep trees off buildings: a coarse spatial hash of building footprints
   const cell = unit, grid = new Map();
@@ -219,6 +219,9 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
     for (let k = trees.length - 1; k > 0; k--) { const j = Math.floor(hash(k * 7 + 2) * (k + 1)); [trees[k], trees[j]] = [trees[j], trees[k]]; }
     trees.length = CAP;
   }
+  // and those of the open land, which were there first
+  for (const t of country?.trees ?? []) plant(t.x, t.z, landTop, t.s, seed++, -0.08);
+  for (const b of country?.benches ?? []) spots.bench.push({ ...b, y: landTop, born: 0 });
   const group = new THREE.Group();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   for (const sp of Object.keys(SPECIES)) {

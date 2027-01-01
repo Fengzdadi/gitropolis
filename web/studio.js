@@ -12,6 +12,8 @@ import { addGroundDetail, addGrowth, LAND_LEAD, LAND_RISE, landOpens } from './s
 import { buildStreets, buildTraffic } from './streets.js';
 import { timed } from './perf.js';
 import { buildTrees } from './trees.js';
+import { planBridges, bridgeGeometry, bridgeLamps } from './bridges.js';
+import { planCountry, countryGround } from './country.js';
 import { buildCurbside } from './curbside.js';
 import { seasonClock, yearAt } from './seasons.js';
 import { rubbleMesh, riseWithTimeline } from './rubble.js';
@@ -95,12 +97,13 @@ function slabEach(list) {
   return geos.length ? mergeGeometries(geos) : null;
 }
 
-function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, wall) {
+function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, wall, country) {
   const mat = color => S.flat ? new THREE.MeshBasicMaterial({ color })
     : new THREE.MeshStandardMaterial({ color, roughness: 0.95, flatShading: true });
   const add = (geo, color, surface) => {
     if (!geo) return;
     const m = mat(color);
+    m.vertexColors = !!geo.attributes.color;
     if (S.pixel && surface) addGroundDetail(m, surface === 'grass-or-street' ? (street ? 'street' : 'grass') : surface, { shared, street });
     const mesh = new THREE.Mesh(geo, m);
     mesh.receiveShadow = mesh.castShadow = !S.flat;
@@ -151,10 +154,20 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
     mesh.receiveShadow = true;
     put(mesh, beside((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2));
   }
-  for (const b of layout.bridges) {
+  if (country) for (const [geo, color, surface] of countryGround(country, { layout, plateStep, landTop, when: beside, always: landOpens(0), S })) add(geo, color, surface);
+  // (each put up once there's somewhere to go at both ends)
+  const lamps = [], ends = layout.bridges.map(b => Math.max(beside(...b.a), beside(...b.b)));
+  if (S.flat || S.chip) layout.bridges.forEach((b, k) => {
     const dx = b.b[0] - b.a[0], dz = b.b[1] - b.a[1], L = Math.hypot(dx, dz);
-    // (put up once there's somewhere to go at both ends)
-    add(opening(new THREE.BoxGeometry(L, plateStep * 0.7, b.w).rotateY(-Math.atan2(dz, dx)).translate((b.a[0] + b.b[0]) / 2, landTop + plateStep * 0.5, (b.a[1] + b.b[1]) / 2), Math.max(beside(...b.a), beside(...b.b))), S.plate);
+    add(opening(new THREE.BoxGeometry(L, plateStep * 0.7, b.w).rotateY(-Math.atan2(dz, dx)).translate((b.a[0] + b.b[0]) / 2, landTop + plateStep * 0.5, (b.a[1] + b.b[1]) / 2), ends[k]), S.plate);
+  });
+  else if (layout.bridges.length) {
+    const top = landTop + plateStep * 0.85, plan = planBridges(layout);
+    const geo = mergeGeometries(plan.map((b, k) => opening(bridgeGeometry(b, { unit: layout.unit, top }).rotateY(b.rot).translate(b.x, 0, b.z), ends[k])));
+    // (the model cities are all of one colour)
+    if (!S.pixel) geo.deleteAttribute('color');
+    add(geo, S.pixel ? '#ffffff' : S.plate);
+    plan.forEach((b, k) => { for (const l of bridgeLamps(b, layout.unit, top)) lamps.push({ ...l, born: ends[k] }); });
   }
   // stairways up the mountainside: one flight per empty directory on the way up, each from a landing,
   // between two stone parapets with a post at every landing
@@ -254,6 +267,7 @@ function buildTerrain(scene, layout, S, plateStep, shared, street, opens, near, 
     mesh.castShadow = mesh.receiveShadow = !S.flat;
     scene.add(mesh);
   }
+  return { lamps };
 }
 
 export function buildStudio(ctx) {
@@ -326,7 +340,8 @@ export function buildStudio(ctx) {
   scene.add(ground);
 
   // ---- city terrain from a planner: land, raised blocks, parks, plazas, bridges, hills
-  if (layout) timed('terrain', () => buildTerrain(scene, layout, S, plateStep, shared, street, streets?.opens, streets?.opensNear, wall));
+  const country = S.pixel && streets ? timed('open land', () => planCountry({ layout, streets, B, SIZE })) : null;
+  const terrain = layout && timed('terrain', () => buildTerrain(scene, layout, S, plateStep, shared, street, streets?.opens, streets?.opensNear, wall, country));
   // district names appear with their land
   // (a district's name goes up with its land, ahead of its first building)
   // (and not before the ground under the name itself has come up: a district's first file can be far off)
@@ -354,13 +369,14 @@ export function buildStudio(ctx) {
     }
     return standing;
   };
-  const traffic = S.pixel && streets ? timed('traffic', () => buildTraffic({ streets, unit: layout.unit, all })) : null;
+  const traffic = S.pixel && streets ? timed('traffic', () => buildTraffic({ streets, unit: layout.unit, all, city: layout.kind })) : null;
   if (traffic) scene.add(traffic.mesh);
   const land = streets?.land, opens = streets?.opens;
   let landAt = null;
   // the field's lookup tables were only needed to plan routes; the GPU keeps its own copy of the texture
-  const trees = S.pixel && layout ? timed('trees', () => buildTrees({ layout, B, streets, unit: layout.unit, plateStep, shared })) : null;
+  const trees = S.pixel && layout ? timed('trees', () => buildTrees({ layout, B, streets, unit: layout.unit, plateStep, shared, country })) : null;
   if (trees) scene.add(trees);
+  trees?.userData.spots.lamp.push(...terrain.lamps);
   const curbside = trees && buildCurbside({ spots: trees.userData.spots, unit: layout.unit, shared }), season = trees && dates && seasonClock(v => yearAt(dates(v)));
   if (curbside) {
     scene.add(curbside);
@@ -368,7 +384,7 @@ export function buildStudio(ctx) {
     scene.onBeforeRender = () => { shadows(); curbside.userData.look(); };
   }
   let ticked = 0;
-  if (streets) { streets.drivable = streets.navigable = streets.clearance = streets.bornAt = streets.opensNear = null; streets.curbs = null; streets.lanes = streets.boats = null; streets.texture.onUpdate = streets.alongTexture.onUpdate = t => { t.image.data = null; }; }
+  if (streets) { streets.drivable = streets.navigable = streets.clearance = streets.ground = streets.bornAt = streets.opensNear = null; streets.curbs = null; streets.lanes = streets.boats = null; streets.texture.onUpdate = streets.alongTexture.onUpdate = t => { t.image.data = null; }; }
   // a board paints no streets, so its textures are never uploaded and onUpdate never lets go of them
   if (streets && !S.pixel) streets.texture.image.data = streets.alongTexture.image.data = null;
   const roadY = layout?.groundIsWater ? plateStep * 0.8 + 0.05 : 0.05;
@@ -594,6 +610,7 @@ export function buildStudio(ctx) {
     hub,
     buildings: mesh,
     rubble,
+    country, // (what's on the open land: for looking at with ?debug)
     setupPost(bloom) {
       bloom.enabled = !!S.bloom;
       if (S.bloom) Object.assign(bloom, S.bloom);
