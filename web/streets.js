@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { landOpens, LAND_RISE, LAND_SPREAD } from './surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BOATS, boatOf } from './boats.js';
+import { BUILT, OPEN, WET, SANDS } from './country.js';
 
 
 function inside([x, z], poly) {
@@ -125,7 +127,8 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
   for (const poly of layout.water) fill(poly, p => { wet[p] = 1; });
   for (const b of layout.bridges) {
     const dx = b.b[0] - b.a[0], dz = b.b[1] - b.a[1], L = Math.hypot(dx, dz) || 1, nx = -dz / L * b.w / 2, nz = dx / L * b.w / 2;
-    fill([[b.a[0] + nx, b.a[1] + nz], [b.b[0] + nx, b.b[1] + nz], [b.b[0] - nx, b.b[1] - nz], [b.a[0] - nx, b.a[1] - nz]], p => { wet[p] = 0; });
+    // (boats go under a high one, and nobody drives over it)
+    if (!b.high) fill([[b.a[0] + nx, b.a[1] + nz], [b.b[0] + nx, b.b[1] + nz], [b.b[0] - nx, b.b[1] - nz], [b.a[0] - nx, b.a[1] - nz]], p => { wet[p] = 0; });
   }
 
   // --- vector distance transform: offset from each texel to its nearest block texel
@@ -424,7 +427,7 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
     // narrow for that gets none (where cars drive)
     const room = lane.map(l => l - layout.unit * 0.28);
     const kerb = room.map((r, k) => Math.max(0, Math.min(gap[k] * tex * 0.2, r)));
-    curbs.push({ pts: offset(poly, out, kerb), bare: room.map(r => road >= 1.5 && r < 0), half: half * tex, born: born[id] });
+    curbs.push({ pts: offset(poly, out, kerb), bare: room.map(r => road >= 1.5 && r < 0), half: half * tex, born: born[id], out, busy: weight[id] / maxW });
   });
 
   // --- boats: loops out on the water around each island
@@ -440,9 +443,11 @@ export function buildStreets({ layout, B, files, inDeg, SIZE, t01 }) {
   const at = (x, z) => sample(x, z);
   const drivable = (x, z) => { const p = at(x, z); return p >= 0 && label[p] < 0 && !wet[p] && D[p] <= maxHalf + 1; };
   const navigable = (x, z) => { const p = at(x, z); return p >= 0 && wet[p] === 1; };
+  // what's at (x, z), for the open land (see country.js): a block or its street, open land, water, sands; -1 past the edge
+  const ground = (x, z) => { const p = at(x, z); return p < 0 ? -1 : label[p] >= 0 ? (blocks[label[p]].type === 'beach' ? SANDS : BUILT) : wet[p] ? WET : D[p] <= maxHalf ? BUILT : OPEN; };
   // how far a car at (x, z) is from the water, at least
   const clearance = (x, z) => { const p = at(x, z); return p < 0 || toWater[p] === 255 ? Infinity : (toWater[p] - 0.5) * tex; };
-  return { texture, alongTexture, dash, dashTurn: DASH_TURN, min: new THREE.Vector2(x0, x0), size: S, texel: tex, maxHalf, lanes, curbs, boats, drivable, navigable, clearance, blockBorn: born, bornAt, blockOf, opens, opensNear, land: landClock(opens) };
+  return { texture, alongTexture, dash, dashTurn: DASH_TURN, min: new THREE.Vector2(x0, x0), size: S, texel: tex, maxHalf, lanes, curbs, boats, drivable, navigable, clearance, ground, edge: S / 2, blockBorn: born, bornAt, blockOf, opens, opensNear, land: landClock(opens) };
 }
 
 // The land's own clock (uLand). It's the timeline's, except in the year in review: there a day goes by in
@@ -522,13 +527,7 @@ const MODELS = {
     part(0.94, 0.07, 0.98, 0.0, 0.17, 0, GLASS),      // window band
     part(0.04, 0.12, 0.8, 0.5, 0.06, 0, GLASS),       // windscreen
   ]),
-  boat: () => mergeGeometries([
-    part(0.8, 0.12, 0.9, -0.1, 0, 0, PAINT),          // hull
-    part(0.24, 0.12, 0.6, 0.38, 0, 0, PAINT),         // bow
-    part(0.06, 0.03, 0.92, -0.1, 0.0, 0, '#2f6188'),  // waterline stripe
-    part(0.32, 0.12, 0.6, -0.25, 0.12, 0, '#e0d7b8'), // cabin
-    part(0.28, 0.04, 0.62, -0.25, 0.17, 0, GLASS),
-  ]),
+  ...BOATS,
 };
 
 const CAR_PAINT = ['#c0413b', '#f2efe9', '#2f6188', '#58585e', '#86bfd9', '#e8833a', '#3d6b36', '#b8b2a2', '#7a2a35'];
@@ -539,7 +538,7 @@ const CAR_PAINT = ['#c0413b', '#f2efe9', '#2f6188', '#58585e', '#86bfd9', '#e883
 // cross water and reappear on the far bank, boats keep to the water.
 // up: by block, how many of its buildings stand (the last of them may be on its way up), and all: how many
 // will in the end. The first car comes with the first of them, the rest as the block fills
-export function buildTraffic({ streets, unit, all }) {
+export function buildTraffic({ streets, unit, all, city }) {
   const routes = [];
   const prep = (r, kind) => {
     const step = Math.max(streets.texel, r.lane * 0.5);
@@ -576,9 +575,9 @@ export function buildTraffic({ streets, unit, all }) {
     const n = r.kind === 'boat' ? Math.min(5, Math.round(validL / (unit * 7))) : Math.round((validL / (len * 7)) * r.weight);
     for (let k = 0; k < n; k++, id++) {
       // busy streets get buses; one car in seven is a taxi
-      const type = r.kind === 'boat' ? 'boat' : r.weight > 0.6 && id % 6 === 0 ? 'bus' : id % 7 === 3 ? 'taxi' : 'car';
+      const type = r.kind === 'boat' ? boatOf(id, city) : r.weight > 0.6 && id % 6 === 0 ? 'bus' : id % 7 === 3 ? 'taxi' : 'car';
       const L = type === 'bus' ? len * 2.2 : len;
-      vehicles.push({ ri, type, after: 0.9 + (k * 0.618) % 1 * Math.max(0, (all[r.block] ?? 1) - 1), s0: (k / Math.max(1, n)) * r.L + Math.random() * len, speed: unit * (r.kind === 'boat' ? 0.25 : type === 'bus' ? 0.5 : 0.7) * (0.75 + Math.random() * 0.5), len: L, wid: type === 'bus' ? len * 0.62 : type === 'boat' ? len * 0.4 : len * 0.5 });
+      vehicles.push({ ri, type, after: 0.9 + (k * 0.618) % 1 * Math.max(0, (all[r.block] ?? 1) - 1), s0: (k / Math.max(1, n)) * r.L + Math.random() * len, speed: unit * (r.kind === 'boat' ? 0.25 : type === 'bus' ? 0.5 : 0.7) * (0.75 + Math.random() * 0.5), len: L, wid: type === 'bus' ? len * 0.62 : type === 'gondola' ? len * 0.15 : r.kind === 'boat' ? len * 0.36 : len * 0.5 });
     }
   }
   // keep the city lively but not jammed
@@ -608,7 +607,7 @@ export function buildTraffic({ streets, unit, all }) {
     if (!list.length) continue;
     const mesh = new THREE.InstancedMesh(MODELS[type](), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), list.length);
     const c = new THREE.Color();
-    list.forEach((v, k) => mesh.setColorAt(k, c.set(type === 'taxi' ? '#f2c14e' : type === 'bus' ? (k % 2 ? '#c0413b' : '#f2c14e') : type === 'boat' ? '#f2efe9' : CAR_PAINT[(k * 5) % CAR_PAINT.length])));
+    list.forEach((v, k) => mesh.setColorAt(k, c.set(type === 'taxi' ? '#f2c14e' : type === 'bus' ? (k % 2 ? '#c0413b' : '#f2c14e') : BOATS[type] ? '#ffffff' : CAR_PAINT[(k * 5) % CAR_PAINT.length])));
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     group.add(mesh);
@@ -630,7 +629,7 @@ export function buildTraffic({ streets, unit, all }) {
         if (!r.ok[lo] || !r.ok[nx] || r.room[lo] < v.len / 2 || r.room[nx] < v.len / 2) { mesh.setMatrixAt(k, hidden); return; }
         const ax = r.xy[lo * 2], az = r.xy[lo * 2 + 1], bx = r.xy[nx * 2], bz = r.xy[nx * 2 + 1];
         const t = (s - r.cum[lo]) / Math.max(1e-6, r.cum[lo + 1] - r.cum[lo]);
-        pos.set(ax + (bx - ax) * t, v.type === 'boat' ? 0 : baseY, az + (bz - az) * t);
+        pos.set(ax + (bx - ax) * t, BOATS[v.type] ? Math.sin(time * 1.7 + k * 2.4) * v.len * 0.008 : baseY, az + (bz - az) * t);
         q.setFromAxisAngle(UP, -Math.atan2(bz - az, bx - ax));
         mesh.setMatrixAt(k, m.compose(pos, q, scl.set(v.len, v.len, v.wid).multiplyScalar(here)));
       });

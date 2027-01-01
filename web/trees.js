@@ -1,6 +1,7 @@
 // Trees: six low-poly species, instanced, planted where a city would have them — woods in parks,
 // scattered on lawns, rows along the wider streets, one in each suburban yard. Each city plants its
-// own mix (palms in LA, cherry blossom in Tokyo, cypresses in Venice…).
+// own mix (palms in LA, cherry blossom in Tokyo, cypresses in Venice…). The ones that aren't evergreen go
+// round the year with the timeline (seasons.js): the cherries flower in spring, the maples turn in autumn.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -19,10 +20,23 @@ const TRUNK = '#5a3b26';
 const trunk = (h = 0.38, r = 0.045) => piece(new THREE.CylinderGeometry(r * 0.8, r, h, 5).translate(0, h / 2, 0), TRUNK);
 const blob = (r, y, hex, sx = 1, sy = 0.85) => piece(new THREE.IcosahedronGeometry(r, 0).scale(sx, sy, sx).translate(0, y, 0), hex);
 
+// a tree that isn't evergreen: its crown is white, and takes the season's colours in the shader (aLeaf: which)
+const leafy = () => {
+  const parts = [trunk(), blob(0.32, 0.6, '#ffffff'), blob(0.2, 0.82, '#ffffff')];
+  parts.forEach((g, k) => g.setAttribute('aLeaf', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(k), 1)));
+  return mergeGeometries(parts);
+};
+// the crown, and the lit top of it, in spring, summer, autumn and winter
+const LEAVES = {
+  round: [['#61944a', '#93bf62'], ['#3d6b36', '#4f8a3f'], ['#c98a2e', '#f2c14e'], ['#7a5238', '#b08a5e']],
+  blossom: [['#e8a0b8', '#f4c4d4'], ['#3d6b36', '#61944a'], ['#b8684e', '#d9926a'], ['#7a5238', '#b08a5e']],
+  autumn: [['#61944a', '#93bf62'], ['#3d6b36', '#4f8a3f'], ['#d9732f', '#f2b14e'], ['#8c4a3c', '#b8684e']],
+};
+
 const SPECIES = {
-  round: () => mergeGeometries([trunk(), blob(0.32, 0.6, '#3d6b36'), blob(0.2, 0.82, '#4f8a3f')]),
-  blossom: () => mergeGeometries([trunk(), blob(0.32, 0.6, '#e8a0b8'), blob(0.2, 0.82, '#f4c4d4')]),
-  autumn: () => mergeGeometries([trunk(), blob(0.32, 0.6, '#d9732f'), blob(0.2, 0.82, '#f2b14e')]),
+  round: leafy,
+  blossom: leafy,
+  autumn: leafy,
   conifer: () => mergeGeometries([
     trunk(0.2),
     piece(new THREE.ConeGeometry(0.3, 0.42, 6).translate(0, 0.36, 0), '#24402a'),
@@ -80,7 +94,8 @@ function inPoly(x, z, poly) {
   return inside;
 }
 
-export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
+// (what else stands along the kerb is found a place here too, between the trees: spots, see curbside.js)
+export function buildTrees({ layout, B, streets, unit, plateStep, shared, country }) {
   const kind = layout.kind;
   // keep trees off buildings: a coarse spatial hash of building footprints
   const cell = unit, grid = new Map();
@@ -131,6 +146,7 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
   const blockBorn = streets?.blockBorn;
   const landTop = layout.groundIsWater ? plateStep * 0.8 : 0;
   let seed = 1;
+  const spots = { lamp: [], bench: [], stop: [] };
 
   // woods in parks, a sprinkle on lawns (lawns are where tests, docs and examples live)
   for (const [bi, b] of layout.blocks.entries()) {
@@ -146,7 +162,9 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
         const s = seed++;
         if (!dense && hash(s + 11) > 0.45) continue;
         const px = x + (hash(s) - 0.5) * step * 0.8, pz = z + (hash(s + 1) - 0.5) * step * 0.8;
-        if (inPoly(px, pz, b.poly) && clear(px, pz, unit * 0.12) && !(b.h && higher(px, pz, b))) plant(px, pz, top, unit * 0.6, s, opens);
+        if (!inPoly(px, pz, b.poly) || !clear(px, pz, unit * 0.12) || (b.h && higher(px, pz, b))) continue;
+        if (dense && hash(s + 21) < 0.07) spots.bench.push({ x: px, y: top, z: pz, face: hash(s + 22) * Math.PI * 2, born: opens });
+        else plant(px, pz, top, unit * 0.6, s, opens);
       }
     }
   }
@@ -157,6 +175,9 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
     for (const c of streets.curbs) {
       if (c.half < unit * 0.22) continue;
       const pts = c.pts;
+      // (a busy block has a bus stop, on its longest side)
+      const long = c.busy > 0.3 && !layout.paths ? pts.reduce((m, p, k) => { const q = pts[(k + 1) % pts.length], L = c.bare[k] ? 0 : Math.hypot(q[0] - p[0], q[1] - p[1]); return L > m[1] ? [k, L] : m; }, [-1, unit * 1.5])[0] : -1;
+      let since = 0; // (along a curve, whose sides are each too short for a tree, how far since the last lamp)
       for (let k = 0; k < pts.length; k++) {
         if (c.bare[k]) continue;
         const a = pts[k], b = pts[(k + 1) % pts.length];
@@ -165,6 +186,15 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
           const x = a[0] + (b[0] - a[0]) * t / L, z = a[1] + (b[1] - a[1]) * t / L;
           if (streets.drivable(x, z) && clear(x, z, unit * 0.05)) plant(x, z, landTop, unit * 0.45, seed++, c.born ?? 0);
         }
+        const nx = c.out * (b[1] - a[1]) / L, nz = -c.out * (b[0] - a[0]) / L, stop = k === long ? Math.floor((L / spacing - 1.2) / 2) : -1;
+        const stand = (t, kind) => {
+          const x = a[0] + (b[0] - a[0]) * t / L, z = a[1] + (b[1] - a[1]) * t / L;
+          if (streets.drivable(x, z) && clear(x, z, unit * 0.1)) spots[kind].push({ x, y: landTop, z, face: Math.atan2(nx, nz), born: c.born ?? 0 });
+        };
+        if (L < spacing * 1.9) {
+          since += L;
+          if (since > spacing * 2) { since = 0; stand(L / 2, seed++ % 3 ? 'lamp' : 'bench'); }
+        } else for (let n = 0, t = spacing * 1.1; t < L - spacing * 0.8; t += spacing, n++) stand(t, n === stop ? 'stop' : n % 4 === 1 ? 'bench' : 'lamp');
       }
     }
   }
@@ -189,22 +219,41 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
     for (let k = trees.length - 1; k > 0; k--) { const j = Math.floor(hash(k * 7 + 2) * (k + 1)); [trees[k], trees[j]] = [trees[j], trees[k]]; }
     trees.length = CAP;
   }
+  // and those of the open land, which were there first
+  for (const t of country?.trees ?? []) plant(t.x, t.z, landTop, t.s, seed++, -0.08);
+  for (const b of country?.benches ?? []) spots.bench.push({ ...b, y: landTop, born: 0 });
   const group = new THREE.Group();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   for (const sp of Object.keys(SPECIES)) {
     const list = trees.filter(t => t.sp === sp);
     if (!list.length) continue;
     const geo = SPECIES[sp]();
-    geo.setAttribute('aBorn', new THREE.InstancedBufferAttribute(Float32Array.from(list, t => t.born), 1));
+    // (when it's planted, and how early or late in the season it turns: up to two weeks either way)
+    geo.setAttribute('aBorn', new THREE.InstancedBufferAttribute(Float32Array.from(list.flatMap(t => [t.born, (hash(t.rot) - 0.5) * 0.08])), 2));
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     // a tree grows up from its base when it's planted (before that it isn't there at all)
     const grow = sh => {
       sh.uniforms.uLand = shared.uLand;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aBorn; uniform float uLand;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat gTree = smoothstep(aBorn, aBorn + 0.015, uLand); transformed *= gTree; if (gTree < 0.001) transformed.y -= 1e5;');
+        .replace('#include <common>', '#include <common>\nattribute vec2 aBorn; uniform float uLand;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat gTree = smoothstep(aBorn.x, aBorn.x + 0.015, uLand); transformed *= gTree; if (gTree < 0.001) transformed.y -= 1e5;');
     };
-    if (shared) { mat.onBeforeCompile = grow; mat.customProgramCacheKey = () => 'tree-grow'; }
+    const leaves = LEAVES[sp] && { value: LEAVES[sp].flat().map(hex => new THREE.Color(hex)) };
+    // (the year from March: a season keeps its colours most of the way, then turns, one tree after another)
+    const turn = sh => {
+      grow(sh);
+      if (!leaves) return;
+      Object.assign(sh.uniforms, { uYear: shared.uYear, uLeaves: leaves });
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aLeaf; uniform float uYear; uniform vec3 uLeaves[8];')
+        .replace('#include <color_vertex>', `#include <color_vertex>
+          if (aLeaf > 0.5) {
+            float s = fract(uYear - 0.16 + aBorn.y) * 4.0;
+            int k = int(s) % 4, top = aLeaf > 1.5 ? 1 : 0;
+            vColor.rgb *= mix(uLeaves[k * 2 + top], uLeaves[(k + 1) % 4 * 2 + top], smoothstep(0.8, 1.0, fract(s)));
+          }`);
+    };
+    if (shared) { mat.onBeforeCompile = turn; mat.customProgramCacheKey = () => leaves ? 'tree-turn' : 'tree-grow'; }
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     if (shared) {
       mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
@@ -223,5 +272,6 @@ export function buildTrees({ layout, B, streets, unit, plateStep, shared }) {
     group.add(mesh);
   }
   group.userData.count = trees.length;
+  group.userData.spots = spots;
   return group;
 }

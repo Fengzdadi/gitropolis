@@ -401,11 +401,32 @@ const PLANNERS = {
       const a = dOf.get(i), b = dOf.get(j);
       if (a && b && a !== b) { const key = a.name < b.name ? `${a.name}|${b.name}` : `${b.name}|${a.name}`; pairs.set(key, (pairs.get(key) || { a, b, n: 0 })); pairs.get(key).n++; }
     }));
-    const bridges = [...pairs.values()].sort((p, q) => q.n - p.n).slice(0, 40).map(({ a, b, n }) => {
-      const A = isle.get(a), Bq = isle.get(b);
-      const dx = Bq.cx - A.cx, dz = Bq.cz - A.cz, L = Math.hypot(dx, dz) || 1;
-      return { a: [A.cx + dx / L * (A.R - 0.4), A.cz + dz / L * (A.R - 0.4)], b: [Bq.cx - dx / L * (Bq.R - 0.4), Bq.cz - dz / L * (Bq.R - 0.4)], w: clamp(0.18 + Math.log1p(n) * 0.08, 0.2, 0.6) };
-    });
+    // (one bridge to each stretch of water: where the way from one to the other leads over a third island,
+    // it goes by its shores. And none crosses another, unless there'd be no other way there)
+    const isles = [...isle.values()], bridges = [], joined = new Set(), group = isles.map((_, k) => k);
+    const top = k => { while (group[k] !== k) k = group[k]; return k; };
+    const between = (i, j, w) => {
+      const A = isles[i], C = isles[j], dx = C.cx - A.cx, dz = C.cz - A.cz, L = Math.hypot(dx, dz) || 1, on = Math.min(0.4, A.R * 0.4, C.R * 0.4);
+      return { a: [A.cx + dx / L * (A.R - on), A.cz + dz / L * (A.R - on)], b: [C.cx - dx / L * (C.R - on), C.cz - dz / L * (C.R - on)], w, high: true };
+    };
+    // the islands on the way from one to another, in order
+    const way = (i, j) => {
+      const A = isles[i], C = isles[j], dx = C.cx - A.cx, dz = C.cz - A.cz, L = Math.hypot(dx, dz) || 1, on = [];
+      isles.forEach((I, k) => { if (k === i || k === j) return; const t = ((I.cx - A.cx) * dx + (I.cz - A.cz) * dz) / L, off = Math.abs((I.cx - A.cx) * dz - (I.cz - A.cz) * dx) / L; if (t > 0 && t < L && off < I.R) on.push([t, k]); });
+      return [i, ...on.sort((p, q) => p[0] - q[0]).map(([, k]) => k), j];
+    };
+    const side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+    const cross = (p, q) => side(p.a, p.b, q.a) !== side(p.a, p.b, q.b) && side(q.a, q.b, p.a) !== side(q.a, q.b, p.b);
+    const place = [...isle.keys()];
+    const link = (i, j, w, deep = 0) => {
+      const via = way(i, j);
+      // (going by way of another island bends the way, so there may be one more in it)
+      if (via.length > 2 && deep < 4) { via.slice(1).forEach((k, n) => link(via[n], k, w, deep + 1)); return; }
+      const key = i < j ? `${i} ${j}` : `${j} ${i}`, b = between(i, j, w);
+      if (joined.has(key) || (top(i) === top(j) && bridges.some(o => cross(o, b)))) return;
+      joined.add(key); bridges.push(b); group[top(i)] = top(j);
+    };
+    for (const { a, b, n } of [...pairs.values()].sort((p, q) => q.n - p.n).slice(0, 40)) link(place.indexOf(a), place.indexOf(b), clamp(0.24 + Math.log1p(n) * 0.07, 0.28, 0.6));
     // the core file is a campanile
     const hubLot = lots.find(l => l.i === ctx.hub);
     if (hubLot) { hubLot.w = hubLot.d = 0.45; }
@@ -1495,7 +1516,7 @@ export function buildLayout(kind, { files, inDeg, hub, SIZE, frontAz }) {
     rails,
     decor: (L.decor || []).map(d => ({ x: (d.x - mx) * s, z: (d.z - mz) * s, w: d.w * s, d: d.d * s, h: d.h * s })),
     camera: L.camera ? { ...L.camera, target: L.camera.target ? P(L.camera.target) : [0, 0] } : null,
-    bridges: (L.bridges || []).map(b => ({ a: P(b.a), b: P(b.b), w: b.w * s })),
+    bridges: (L.bridges || []).map(b => ({ a: P(b.a), b: P(b.b), w: b.w * s, high: b.high })),
     roads: (L.roads || []).map(r => ({ a: P(r.a), b: P(r.b), w: r.w * s })),
     hills: (L.hills || []).map(h => ({ x: (h.x - mx) * s, z: (h.z - mz) * s, r: h.r * s, h: h.h * s })),
     paths: L.paths || false,

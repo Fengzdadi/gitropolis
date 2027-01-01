@@ -185,7 +185,7 @@ gitropolis reads the shape of your code and picks a plan to match it. A big mono
 <img src="docs/media/resort-flutter-gallery.png" alt="the Flutter gallery as a seaside resort" width="49%"> <img src="docs/media/resort-nowinandroid.png" alt="Now in Android as a seaside resort" width="49%">
 </p>
 
-- **Seaside resort** (left): the Flutter gallery, a mobile app. Its code is white hotels with balconies to the sea, and the most-imported file is a sail-shaped hotel on its own island, with a causeway out to it.
+- **Seaside resort** (left): the Flutter gallery, a mobile app. Its code is white hotels with balconies to the sea, and the most-imported file is a sail-shaped hotel on its own island, with a boardwalk out to it.
 - **Seaside resort** (right): Now in Android. Small files are villas under hip roofs, and the tests are striped beach huts.
 
 <sub><sup>*</sup> These were forced with `--city`; left to itself, gitropolis plans axum, express and flask as Paris, ky as Manhattan, and redis as a factory town. Any repo can be drawn as any city.</sub>
@@ -212,6 +212,9 @@ Some repos also get a condition on top of their plan. A repo with no recent comm
 | Rooftops | air conditioning for its functions, and a garden where nobody has changed the file for a year |
 | Fire escape | a function of 150 lines or more: the longer it is, the higher the stairs go |
 | Footbridge | two files that import each other, where they stand next door or across the street |
+| Stone bridge between islands (Venice) | packages that import each other; where a third island lies between them, the way goes over it |
+| Painted ground floor, sign up the corner | somebody other than who added the file makes most of its commits now; each new owner has a colour |
+| The trees' season | the date on the timeline: blossom in spring, gold in autumn |
 | District colour | the directory; a neighbourhood is painted as one |
 | Signpost | a folder's name, planted in the middle of its district |
 | The tallest spire | the most-imported file |
@@ -227,6 +230,8 @@ Some repos also get a condition on top of their plan. A repo with no recent comm
 | Crane on site | a file that's being edited heavily right now |
 | Ruin | a file nobody has touched in over two years |
 | Flash on a roof | touched by the commit now playing |
+
+The open land is only scenery: the woods, ponds, kitchen gardens and footpaths round a city, the beaches, and the boats tied up at the landing stages stand for nothing in the repository.
 
 Drag to pan and scroll to zoom. The biggest districts carry signposts with their folder's name, and more appear as you zoom in. Hover a building to see its file and light up its whole district, and click it to light up its imports. The timeline under the city shows how busy each stretch of history was: click or drag it to jump, <kbd>Space</kbd> plays or pauses, <kbd>←</kbd> <kbd>→</kbd> step. The signpost button (or <kbd>L</kbd>) hides the names for a clean view. The builder button (or <kbd>B</kbd>) lists who built the city, each with the number of buildings they put up (a file's builder is whoever added it), and picking one lights up their buildings; the address then carries `?by=` with their name, so the link shows them too. <kbd>Esc</kbd> clears the selection.
 

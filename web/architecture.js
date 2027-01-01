@@ -23,10 +23,11 @@ const WALL_PAINT = ['#f2e3c6', '#cfe0ea', '#d6ebd3', '#f4e2a1', '#d9d4ea', '#f0c
 const DISTRICT_RE = /^(packages|apps|libs|crates|modules|plugins|services|projects)\/[^/]+/;
 const ROW = 6; // the most houses in a row
 const LONG = 150, ESCAPES = new Set(['slab', 'tower', 'setback', 'podium', 'mega', 'factory', 'hotel']); // how long a function has a fire escape, and on what
+const SIGNED = new Set([...ESCAPES, 'pilotis', 'supertall']); // and what's done up again when somebody else takes it over
 const FINE = 3000; // how many buildings have their roofs and street fronts done
 const districtKey = p => (DISTRICT_RE.exec(p) || [p.includes('/') ? p.split('/')[0] : '·'])[0];
 
-export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites: placed, towers = null, founders = null, t01 }) {
+export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites: placed, towers = null, founders = null, owners = null, t01 }) {
   // the city's own measures (its eras, its tallest, its biggest) are taken over the files here: a
   // deleted file still standing is drawn by them, but never picked out by them
   const live = [...files.keys()].filter(i => !files[i].gone), N = live.length;
@@ -213,8 +214,9 @@ export function buildingSpecs({ files, B, inDeg, hub: hubIdx, unit, kind, sites:
     // a function too long to follow has a fire escape up the wall: the longer it is, the higher (150
     // lines a third of the way, 1200 to the top)
     const escape = role === 'source' && a.lf >= LONG && ESCAPES.has(form) ? Math.min(1, 0.35 + 0.65 * Math.log2(a.lf / LONG) / 3) : undefined;
+    const owner = SIGNED.has(form) && !f.gone ? owners?.[i] : undefined;
     return {
-      escape, stage, use, row, shops, top, hues: form === 'studio' ? Math.min(6, Math.max(2, Math.round(Math.log2(1 + f.loc)))) : undefined, w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
+      escape, owner, stage, use, row, shops, top, hues: form === 'studio' ? Math.min(6, Math.max(2, Math.round(Math.log2(1 + f.loc)))) : undefined, w: b.w, d: b.d, h, form, era, seed: i * 7919 + 13, cu: unit * 0.13,
       // a small town's clock tower is old stone whatever the code is written in
       // prose has no vernacular: the campus is built in plain collegiate stone and brick
       style: (town && hub) || role === 'page' || form === 'library' ? 'default' : STYLE_BY_LANG[f.lang] || cityStyle,

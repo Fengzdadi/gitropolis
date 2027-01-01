@@ -4,7 +4,7 @@
 // what everyone on the lawn has brought is what they did, and so is the title they go by.
 //
 //   node test/people.mjs
-import { placeSigns, crowdOf, kitsOf, learn } from '../web/people.js';
+import { placeSigns, crowdOf, kitsOf, learn, takenOver, OWNERS } from '../web/people.js';
 import { retold } from '../web/year.js';
 import { titlesOf, notable } from '../web/titles.js';
 import { nth } from '../web/nth.js';
@@ -192,6 +192,20 @@ want([1, 2, 3, 4, 11, 12, 13, 21, 111, 1002].map(nth).join() === '1st,2nd,3rd,4t
   want(ids(retold(was, pg('opening', 'people:1', 'verdict'), 0)) === 'opening people1 verdict', "a page there's no more reason for goes");
   want(ids(retold(was, pg('opening', 'people:1', 'verdict'), 1)) === 'opening solo9 people1 verdict', "but not from under anyone's eyes");
   want(ids(retold(was, pg('opening', 'once:3', 'people:4', 'verdict'), 2)) === 'opening once3 people4 verdict', 'and one there is reason for now comes in');
+}
+
+// who has taken whose buildings over: not a bot, nor somebody from their own other name, nor nobody knows
+// whom; the one with the most comes first, and past the first few they're all as one
+{
+  const authors = ['Ann', 'Bob', 'ann', 'dep[bot]', 'Cy', ...Array.from({ length: 9 }, (_, k) => `late ${k}`)];
+  const f = (b, m, gone) => ({ p: 'x', lang: 'js', born: 0, b, m, gone, a: { r: 'source' } });
+  const files = [f(0, 1), f(0, 2), f(0, 3), f(1, 4), f(0, 4), f(0), f(undefined, 1), f(3, 2), ...Array.from({ length: 9 }, (_, k) => f(0, 5 + k)), f(0, 1, 1), f(0, 1, 1)];
+  const people = authors.map((_, k) => [k, 3, 0, k, k === 0 || k === 2 ? 'ann-h' : undefined, `c${k}`]); // (one login: one person)
+  const own = takenOver({ authors, people, files, start: 0, end: 20 }, files);
+  want(own[3] === 0 && own[4] === 0, `the one who took over the most is first (${own})`);
+  want([1, 2, 5, 6].every(i => own[i] === undefined), `nobody took these over (${own})`);
+  want(own[0] > 0 && own[0] === own[17] && own.every(o => o === undefined || (o >= 0 && o < OWNERS)), `one person, one number (${own})`);
+  want(own.slice(8, 17).filter(o => o === OWNERS - 1).length >= 9 - (OWNERS - 3), `the rest are as one (${own})`);
 }
 
 if (failed) process.exitCode = 1; else console.log('people: name signs keep clear, 2,000 crowded films; everyone has what they earned');

@@ -19,7 +19,7 @@ import { openShareDialog, drawCard } from './card.js';
 import { yearsOf, yearOf, pagesOf, defaultYear, yearNow, called } from './year.js';
 import { titlesOf } from './titles.js';
 import { nth } from './nth.js';
-import { crowdOf, learn, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
+import { crowdOf, takenOver, learn, paceOf, arrived, namedOf, loadFaces, gatheringOf, drawSigns, UNJOINED } from './people.js';
 import { canvasPNG } from './png.js';
 import { beatOf } from './pace.js';
 import { LANG, tr, CITY_PHRASE, CITY_PHRASE_ZH, reasonZh, troubleZh, helpWith } from './words.js';
@@ -396,6 +396,7 @@ const shared = {
   uStory: { value: 0 }, uFade: { value: 1 }, uMoved: { value: 0 }, // the year in review (yearStage): 1 while it raises the buildings; how far the unlit ones have receded; goes up when a building moves
   uNight: { value: 0 }, uLamps: { value: 0 }, // also the year in review's: how far night has fallen, and the share of the buildings with a light on in it
   uTurn: { value: 0 }, // round the clock: how far the night has gone across it (0: it's the same time everywhere)
+  uYear: { value: 0.5 }, // the time of year the trees are in (seasons.js)
   uSnow: { value: 0 }, uIdle: { value: 0 }, // and how much of it is under snow; how many seconds the traffic has stood still for that
   uWork: { value: 0 }, // and on its last page: how far on the work on its buildings is
   uMove: { value: 0 }, // moving day: seconds since it began (0: it isn't)
@@ -515,7 +516,7 @@ const glowAttr = new Float32Array(N); // 1 for the buildings of the district und
 // the circuit board's parts are fetched only for it
 const chip = STYLE === 'chip' ? await import('./chip.js') : null;
 const studio = NEON ? null : timed('studio (all)', () => buildStudio({ name: STYLE, scene, renderer, B, files, districts, unit, SIZE, plateStep, cx, cz,
-  shared, heat, focusAttr, glowAttr, inDeg, hub, t01, layout, chip, wall }));
+  shared, heat, focusAttr, glowAttr, inDeg, hub, t01, layout, chip, wall, owners: PIXEL ? takenOver(data, files) : null, dates: v => data.start + v * span }));
 if (studio) {
   document.body.classList.add('studio', `style-${STYLE}`);
   // (the page's words, in the pixel font's sharp cut: see index.html)

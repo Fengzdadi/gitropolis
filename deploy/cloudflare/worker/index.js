@@ -109,7 +109,7 @@ async function keepCity(info, body, env, ctx) {
   ctx.waitUntil(saveSummary(env, info, body).then(kept => prune(env, info, kept)).catch(err => console.log('summary or prune failed', info.full, String(err))));
 }
 
-const CARD = 3;               // bump when the card's look (or its encoding) changes
+const CARD = 5;               // bump when the card's look (or its encoding) changes
 const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cardKey = (info, v = CARD) => `cards/v${SCANNER}.${v}/${info.full.toLowerCase()}/${info.sha}.png`;
 // a person's card: their name hashed, so any name makes a plain key
